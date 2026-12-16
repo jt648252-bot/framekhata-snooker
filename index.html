@@ -147,6 +147,16 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--felt);outline-of
   font-size:17px;font-weight:800;padding:14px;color:var(--ink);overflow-wrap:anywhere}
 .scorebtn .s{display:block;font-size:40px;line-height:1.15}
 .scorebtn small{font-weight:650;color:var(--muted)}
+.ballbtns{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
+.ballbtn{min-height:96px;border-radius:16px;border:2px solid var(--line);background:var(--surface2);
+  font-size:19px;font-weight:850;padding:12px 6px;color:var(--ink)}
+.ballbtn .bb{display:block}
+.ballbtn small{display:block;margin-top:5px;font-size:15px;font-weight:700;color:var(--muted)}
+.ballbtn.sel{border-color:var(--felt);background:var(--green-bg)}
+.nextframe{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;
+  background:var(--green-bg);border:1.5px solid var(--felt);border-radius:12px;padding:10px 12px}
+.nextframe .nf-label{font-weight:850;font-size:16px}
+.nextframe .chipbtn{min-height:42px;padding:7px 12px;font-size:14px}
 table.led{width:100%;border-collapse:collapse;font-size:14px}
 table.led th,table.led td{padding:9px 7px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 table.led th{color:var(--muted);font-size:12.5px}
@@ -329,6 +339,21 @@ function normalizeState(st){
   if(!Array.isArray(st.settings.canteen)) st.settings.canteen=d.settings.canteen;
   st.settings.canteen.forEach(function(c){ if(c.stock===undefined) c.stock=null; });
   if(!st.settings.offPeak) st.settings.offPeak=d.settings.offPeak;
+  (st.matches||[]).forEach(function(m){
+    if(m.ball==null) m.ball=15;
+    if(m.rate==null) m.rate=(st.settings.rates&&st.settings.rates[String(m.ball)])||150;
+    if(m.nextBall==null) m.nextBall=m.ball;
+    if(m.nextRate==null) m.nextRate=m.rate;
+    if(m.firstBall==null) m.firstBall=m.ball;
+    if(m.firstRate==null) m.firstRate=m.rate;
+    if(!Array.isArray(m.log)) m.log=[];
+    /* Migrate legacy "A"/"B" log entries to explicit ball+rate so choosing
+       a different next-frame type never re-prices frames already played. */
+    m.log=m.log.map(function(e){
+      return typeof e==="string"?{side:e,ball:m.firstBall,rate:m.firstRate}:e;
+    });
+    if(!Array.isArray(m.canteen)) m.canteen=[];
+  });
   return st;
 }
 normalizeState(S);
@@ -422,6 +447,60 @@ function matchLabel(m){
   return "Best of "+m.n;
 }
 function isFrameMatch(m){ return m.type==="bo"||m.type==="normal"; }
+/* Per-frame ball type: each completed frame keeps its own ball + locked rate.
+   Old saved matches have log entries as plain "A"/"B" strings — those use the
+   match ball/rate. m.ball/m.rate mirror the NEXT frame type for old code. */
+function currentBall(m){ return Number(m.nextBall!=null?m.nextBall:(m.ball!=null?m.ball:15))||15; }
+function currentRate(m){
+  if(m.nextRate!=null) return Number(m.nextRate)||0;
+  if(m.rate!=null) return Number(m.rate)||0;
+  return frameRateFor(m.table||0,currentBall(m),m.doubles);
+}
+function logSide(e){ return typeof e==="string"?e:(e&&e.side); }
+function logBall(m,e){ return (e&&typeof e==="object"&&e.ball!=null)?Number(e.ball)
+  :(m.firstBall!=null?Number(m.firstBall):Number(m.ball!=null?m.ball:15)); }
+function logRate(m,e){ return (e&&typeof e==="object"&&e.rate!=null)?Number(e.rate)
+  :(m.firstRate!=null?Number(m.firstRate):Number(m.rate!=null?m.rate:currentRate(m))); }
+function frameEntries(m){
+  var entries=(m.log||[]).map(function(e){
+    return {side:logSide(e),ball:logBall(m,e),rate:logRate(m,e)};
+  }).filter(function(e){ return e.side==="A"||e.side==="B"; });
+  /* Reconcile with the final score (old / imported data safety). */
+  ["A","B"].forEach(function(side){
+    var want=side==="A"?(Number(m.scoreA)||0):(Number(m.scoreB)||0);
+    var have=entries.filter(function(e){return e.side===side;}).length;
+    while(have<want){ entries.push({side:side,ball:logBall(m,side),rate:logRate(m,side)}); have++; }
+    while(have>want){
+      for(var i=entries.length-1;i>=0;i--) if(entries[i].side===side){ entries.splice(i,1); break; }
+      have--;
+    }
+  });
+  return entries;
+}
+function ballCountText(entries){
+  var counts={};
+  entries.forEach(function(e){ counts[e.ball]=(counts[e.ball]||0)+1; });
+  return [15,10,6].filter(function(b){return counts[b];})
+    .map(function(b){ return counts[b]+"\u00d7 "+b+" Ball"; }).join(", ");
+}
+function isMixedBalls(entries){
+  var seen={};
+  entries.forEach(function(e){ seen[e.ball]=1; });
+  return Object.keys(seen).length>1;
+}
+function entriesAmount(entries){
+  return entries.reduce(function(x,e){ return x+(Number(e.rate)||0); },0);
+}
+/* Average rate of frames played (Best-of mixed balls), rounded to Rs 1. */
+function matchRateInfo(m){
+  var entries=frameEntries(m);
+  var avg=entries.length?Math.round(entriesAmount(entries)/entries.length):currentRate(m);
+  return {entries:entries,averageRate:avg,mixed:isMixedBalls(entries),
+    counts:ballCountText(entries)};
+}
+function nextFrameText(m){
+  return "Next frame: "+currentBall(m)+" Ball \u2022 "+rs(currentRate(m));
+}
 function toast(msg){
   var r=document.getElementById("toast-root");
   r.innerHTML='<div class="toast">'+esc(msg)+'</div>';
@@ -515,11 +594,11 @@ function viewTables(){
         '<span class="badge b-play">'+(finished?"Winning score reached — checkout pending":"Match in progress")+'</span></div>'+
         '<div class="vs"><div class="side"><div class="name">'+esc(teamNames(m.teamA))+'</div>'+
         '<div class="score">'+(m.type==="century"?"—":m.scoreA)+'</div></div>'+
-        '<div class="mid">VS<br>'+esc(matchLabel(m))+(m.type==="century"?"":"<br>"+m.ball+" ball")+'</div>'+
+        '<div class="mid">VS<br>'+esc(matchLabel(m))+(m.type==="century"?"":"<br>"+currentBall(m)+" Ball")+'</div>'+
         '<div class="side"><div class="name">'+esc(teamNames(m.teamB))+'</div>'+
         '<div class="score">'+(m.type==="century"?"—":m.scoreB)+'</div></div></div>'+
         '<div class="small muted">In: '+fmtTime(m.start)+' · <span data-elapsed="'+m.start+'">'+elapsedText(m.start)+'</span>'+
-        ' · Rate: '+(m.type==="century"?rs(m.centuryRate)+"/min":rs(m.rate)+"/frame")+'</div>'+
+        (m.type==="century"?' · Rate: '+rs(m.centuryRate)+"/min":' · <strong>'+esc(nextFrameText(m))+'</strong>')+'</div>'+
         (isFrameMatch(m)?'<div class="small" style="margin-top:4px"><strong>Score: '+esc(teamNames(m.teamA))+' '+m.scoreA+' - '+m.scoreB+' '+esc(teamNames(m.teamB))+'</strong>'+
         (finished||m.type==="normal"?' · you can still add or correct scores until checkout':"")+'</div>':"")+
         '<div class="small" style="margin-top:4px">'+esc(matchSoFar(m))+
@@ -742,15 +821,16 @@ function renderStartForm(keep){
   var rule = s.type==="century"
     ? "Century: charged by time at "+rs(S.settings.centuryRate)+"/min. No frames will be added to any account."
     : s.type==="normal"
-    ? "Normal Frames rule: play <strong>any number of frames</strong>. At checkout <strong>each player pays for the frames he lost</strong> "+
-      "(frames won by the opponent) × "+rs(rate)+"/frame. Example: score 4-3 — the 4-frame player pays 3 frames, the 3-frame player pays 4 frames. "+
-      "No winner advance is added."+(s.doubles?" In doubles, each team shares its lost frames "+(S.settings.doublesFrames==="captain"?"(all on the captain)":"(half and half)")+".":"")+
-      " The rate will be locked."
+    ? "Normal Frames rule: play <strong>any number of frames</strong>. At checkout <strong>each player pays for the frames he lost</strong>, "+
+      "each lost frame at <strong>its own ball rate</strong>. The first frame is "+s.ball+" Ball ("+rs(rate)+"); after every frame a popup asks "+
+      "whether the next frame is 6, 10 or 15 Ball. Example: score 4-3 — the 4-frame player pays 3 frames, the 3-frame player pays 4 frames. "+
+      "No winner advance is added."+(s.doubles?" In doubles, each team shares its lost frames "+(S.settings.doublesFrames==="captain"?"(all on the captain)":"(half and half)")+".":"")
     : (function(){ var f=bestOfFrames(s.n,Math.ceil(s.n/2),0);
         var lp=f.loserPlus, wm=f.winnerMinus;
         if(S.settings.billingRule==="split"){ lp=lp/2; wm=wm/2; }
         return "Best-of rule: the loser gets <strong>+"+fmtFrames(lp)+" frames</strong>, the winner gets <strong>−"+fmtFrames(wm)+
-          " frames</strong> (the same calculation whether the score is 2-0 or 2-1). The rate of "+rs(rate)+"/frame will be locked."; })();
+          " frames</strong> (the same calculation whether the score is 2-0 or 2-1). The first frame is "+s.ball+" Ball ("+rs(rate)+
+          "); after every frame a popup asks whether the next frame is 6, 10 or 15 Ball. If ball types are mixed, the fixed frames are valued at the <strong>average rate</strong> of the frames played."; })();
   openSheet(sheetHead("Start match — "+tableName(s.table), offPeakActive()?"Off-peak / student rate is active":"")+
     '<div class="chips" style="margin-top:12px">'+
     '<button class="chipbtn'+(!s.doubles?" sel":"")+'" data-action="sm-doubles" data-v="0">Singles (1 vs 1)</button>'+
@@ -765,7 +845,7 @@ function renderStartForm(keep){
     types.map(function(t){return '<button class="chipbtn'+(s.type==="bo"&&s.n===t[0]?" sel":"")+'" data-action="sm-type" data-n="'+t[0]+'">'+t[1]+'</button>';}).join("")+
     '<button class="chipbtn'+(s.type==="century"?" sel":"")+'" data-action="sm-century">Century / Time</button></div>'+
     '<p class="small muted" style="margin:8px 0 0">Normal Frames = any number of frames, each player pays frames he lost. Best-of = fixed loser/winner rule.</p>'+
-    (s.type!=="century"?'<label class="f">Ball</label><div class="chips">'+
+    (s.type!=="century"?'<label class="f">First frame ball</label><div class="chips">'+
       [15,10,6].map(function(b){return '<button class="chipbtn'+(s.ball===b?" sel":"")+'" data-action="sm-ball" data-b="'+b+'">'+b+' ball · '+rs(frameRateFor(s.table,b,s.doubles))+'</button>';}).join("")+'</div>':"")+
     '<div class="notice" style="margin-top:16px">'+rule+'</div>'+
     '<div id="sm-err" class="small" style="color:var(--red);margin-top:8px"></div>'+
@@ -785,21 +865,35 @@ function doStartMatch(){
     doubles:s.doubles,teamA:s.doubles?[a,a2]:[a],teamB:s.doubles?[b,b2]:[b],
     scoreA:0,scoreB:0,log:[],start:Date.now(),canteen:[],status:"playing",winnerSide:null,custom:null};
   m.rate=frameRateFor(s.table,s.ball,s.doubles);
+  m.nextBall=s.ball; m.nextRate=m.rate; m.firstBall=s.ball; m.firstRate=m.rate;
   m.centuryRate=S.settings.centuryRate;
   S.matches.push(m); save(); closeSheet(); render();
-  toast("Match started on "+tableName(s.table)+": "+teamNames(m.teamA)+" vs "+teamNames(m.teamB));
+  toast("Match started on "+tableName(s.table)+": "+teamNames(m.teamA)+" vs "+teamNames(m.teamB)+
+    (isFrameMatch(m)?" · "+nextFrameText(m):""));
   openMatch(m.id);
 }
 
 /* ---------- live match / scoring ---------- */
 function matchById(id){ for(var i=0;i<S.matches.length;i++) if(S.matches[i].id===id) return S.matches[i]; return null; }
+function frameHistoryText(m){
+  return frameEntries(m).map(function(e,i){
+    return (i+1)+". "+(e.side==="A"?teamNames(m.teamA):teamNames(m.teamB))+" ("+e.ball+" Ball)";
+  }).join(" · ");
+}
+function nextFrameBar(m){
+  return '<div class="nextframe"><span class="nf-label">'+esc(nextFrameText(m))+'</span>'+
+    [6,10,15].map(function(b){
+      return '<button class="chipbtn'+(currentBall(m)===b?" sel":"")+'" data-action="next-ball" data-id="'+m.id+
+        '" data-b="'+b+'">'+b+' Ball · '+rs(frameRateFor(m.table,b,m.doubles))+'</button>';
+    }).join("")+'</div>';
+}
 function openMatch(id){
   var m=matchById(id); if(!m) return;
   var finished=m.status==="finished";
   var canteenTotal=m.canteen.reduce(function(s,c){return s+c.price*c.qty;},0);
-  var head=sheetHead(tableName(m.table)+" — "+matchLabel(m)+(isFrameMatch(m)?" · "+m.ball+" ball":""),
-    "In: "+fmtTime(m.start)+" · elapsed "+elapsedText(m.start)+" · Rate "+
-    (m.type==="century"?rs(m.centuryRate)+"/min":rs(m.rate)+"/frame"));
+  var head=sheetHead(tableName(m.table)+" — "+matchLabel(m)+(isFrameMatch(m)?" · "+nextFrameText(m):""),
+    "In: "+fmtTime(m.start)+" · elapsed "+elapsedText(m.start)+" · "+
+    (m.type==="century"?"Rate "+rs(m.centuryRate)+"/min":nextFrameText(m)));
   var body="";
   if(m.type==="century"){
     var mins=Math.max(1,Math.ceil((Date.now()-m.start)/60000));
@@ -807,12 +901,17 @@ function openMatch(id){
       '<div class="big" style="font-size:36px">'+rs(mins*m.centuryRate)+'</div>'+
       '<div class="muted small">'+mins+' min × '+rs(m.centuryRate)+'/min · '+esc(teamNames(m.teamA))+' vs '+esc(teamNames(m.teamB))+'</div></div>';
   }else if(m.type==="normal"){
+    var entriesN=frameEntries(m);
+    var lostAmtA=entriesAmount(entriesN.filter(function(e){return e.side==="B";}));
+    var lostAmtB=entriesAmount(entriesN.filter(function(e){return e.side==="A";}));
     body='<p class="muted small" style="margin:12px 0 0">Tap the player who won the frame. Play any number of frames — there is no winning target. '+
-      'At checkout <strong>each player pays for the frames he lost</strong> × '+rs(m.rate)+'. '+
+      'At checkout <strong>each player pays for the frames he lost</strong>, each lost frame at its own ball rate. '+
+      'After each frame, choose 6, 10 or 15 Ball for the next frame. '+
       'Scores can be added, undone or corrected right up to checkout — frames are posted to accounts only once, at checkout, from the final score.</p>'+
+      nextFrameBar(m)+
       '<div class="small" style="margin-top:8px"><strong>Current score: '+esc(teamNames(m.teamA))+' '+m.scoreA+' - '+m.scoreB+' '+esc(teamNames(m.teamB))+'</strong></div>'+
-      '<div class="small" style="margin-top:4px">'+esc(teamNames(m.teamA))+' lost '+m.scoreB+' frame'+(m.scoreB===1?"":"s")+' ('+rs(m.scoreB*m.rate)+') · '+
-      esc(teamNames(m.teamB))+' lost '+m.scoreA+' frame'+(m.scoreA===1?"":"s")+' ('+rs(m.scoreA*m.rate)+')</div>'+
+      '<div class="small" style="margin-top:4px">'+esc(teamNames(m.teamA))+' lost '+m.scoreB+' frame'+(m.scoreB===1?"":"s")+' ('+rs(lostAmtA)+') · '+
+      esc(teamNames(m.teamB))+' lost '+m.scoreA+' frame'+(m.scoreA===1?"":"s")+' ('+rs(lostAmtB)+')</div>'+
       '<div class="scorebtns">'+
       '<button class="scorebtn" data-action="frame-won" data-id="'+m.id+'" data-side="A">'+
         esc(teamNames(m.teamA))+'<span class="s">'+m.scoreA+'</span><small>Won the frame — tap to add</small></button>'+
@@ -820,12 +919,13 @@ function openMatch(id){
         esc(teamNames(m.teamB))+'<span class="s">'+m.scoreB+'</span><small>Won the frame — tap to add</small></button></div>'+
       '<div class="btnrow" style="margin-top:0"><button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="A" '+(m.scoreA<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamA))+'</button>'+
       '<button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="B" '+(m.scoreB<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamB))+'</button></div>'+
-      (m.log.length?'<p class="small muted">Frame history: '+esc(m.log.map(function(x,i){return (i+1)+". "+(x==="A"?teamNames(m.teamA):teamNames(m.teamB));}).join(" · "))+'</p>':"");
+      (m.log.length?'<p class="small muted">Frame history: '+esc(frameHistoryText(m))+'</p>':"");
   }else{
     var need=Math.ceil(m.n/2);
     body='<p class="muted small" style="margin:12px 0 0">Tap the player who won the frame. First to '+need+' frames wins the match. '+
       'Scores can be added, undone or corrected right up to checkout — frames are posted to accounts only once, at checkout, from the final score.'+
       (finished?" <strong>Winning score reached.</strong> You can still add or correct frames, or check out now.":"")+'</p>'+
+      nextFrameBar(m)+
       '<div class="small" style="margin-top:8px"><strong>Current score: '+esc(teamNames(m.teamA))+' '+m.scoreA+' - '+m.scoreB+' '+esc(teamNames(m.teamB))+'</strong></div>'+
       '<div class="scorebtns">'+
       '<button class="scorebtn" data-action="frame-won" data-id="'+m.id+'" data-side="A">'+
@@ -834,7 +934,7 @@ function openMatch(id){
         esc(teamNames(m.teamB))+'<span class="s">'+m.scoreB+'</span><small>Won the frame — tap to add</small></button></div>'+
       '<div class="btnrow" style="margin-top:0"><button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="A" '+(m.scoreA<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamA))+'</button>'+
       '<button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="B" '+(m.scoreB<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamB))+'</button></div>'+
-      (m.log.length?'<p class="small muted">Frame history: '+esc(m.log.map(function(x,i){return (i+1)+". "+(x==="A"?teamNames(m.teamA):teamNames(m.teamB));}).join(" · "))+'</p>':"");
+      (m.log.length?'<p class="small muted">Frame history: '+esc(frameHistoryText(m))+'</p>':"");
   }
   if(m.canteen.length){
     body+='<div class="bill" style="margin-top:12px"><strong>Canteen</strong>'+
@@ -857,30 +957,88 @@ function updateMatchStatus(m){
     m.status="finished"; m.winnerSide=m.scoreA>m.scoreB?"A":"B";
   }else{ m.status="playing"; m.winnerSide=null; }
 }
+function ballButtonsHTML(m){
+  return '<div class="ballbtns">'+[6,10,15].map(function(b){
+    return '<button class="ballbtn'+(currentBall(m)===b?" sel":"")+'" data-action="next-ball" data-id="'+m.id+
+      '" data-b="'+b+'"><span class="bb">'+b+' Ball</span> <small>\u2014 '+rs(frameRateFor(m.table,b,m.doubles))+'</small></button>';
+  }).join("")+'</div>';
+}
+function popupHead(title,sub,id){
+  return '<div class="row"><div><h2>'+esc(title)+'</h2>'+(sub?'<div class="muted small">'+esc(sub)+'</div>':"")+
+    '</div><button class="iconbtn close" data-action="next-keep" data-id="'+id+'" aria-label="Close">\u2715</button></div>';
+}
+function nextFramePopup(m,side){
+  var winner=side==="A"?teamNames(m.teamA):teamNames(m.teamB);
+  openSheet(popupHead("Next frame?",
+      winner+" won the frame \u00b7 Score "+teamNames(m.teamA)+" "+m.scoreA+" - "+m.scoreB+" "+teamNames(m.teamB),m.id)+
+    '<p class="muted" style="margin:12px 0 0">Choose the ball type for the next frame.</p>'+
+    ballButtonsHTML(m)+
+    '<div class="btnrow"><button class="btn" data-action="next-keep" data-id="'+m.id+'">Keep '+
+      currentBall(m)+' Ball</button>'+
+    '<button class="btn gold" data-action="checkout" data-id="'+m.id+'">Finish / Checkout</button></div>');
+}
+function winningPopup(m){
+  var f=bestOfFrames(m.n,Math.max(m.scoreA,m.scoreB),Math.min(m.scoreA,m.scoreB));
+  var info=matchRateInfo(m);
+  openSheet(popupHead("Winning score reached",
+      teamNames(m.winnerSide==="A"?m.teamA:m.teamB)+" leads "+m.scoreA+"-"+m.scoreB+" \u00b7 "+matchLabel(m),m.id)+
+    '<p style="line-height:1.55">At checkout the loser gets <strong>+'+fmtFrames(f.loserPlus)+
+    ' frames</strong> and the winner gets <strong>\u2212'+fmtFrames(f.winnerMinus)+' frames</strong>'+
+    (info.mixed?' at the average rate <strong>'+rs(info.averageRate)+'/frame</strong> (mixed balls: '+esc(info.counts)+')'
+      :' at '+rs(info.averageRate)+'/frame')+
+    '. You can still add, undo or correct scores until checkout.</p>'+
+    '<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
+    '<button class="btn gold" data-action="checkout" data-id="'+m.id+'">Finish / Checkout</button>'+
+    '<button class="btn primary" data-action="next-keep" data-id="'+m.id+'">Add more scores</button></div>'+
+    '<p class="muted small" style="margin:14px 0 0">Adding more? Choose the next frame ball type:</p>'+
+    ballButtonsHTML(m));
+}
+function setNextBall(id,ball){
+  var m=matchById(id); if(!m||!isFrameMatch(m)) return;
+  ball=Number(ball)||15;
+  m.ball=ball; m.nextBall=ball;
+  m.rate=frameRateFor(m.table,ball,m.doubles); m.nextRate=m.rate;
+  save(); render(); openMatch(id);
+  toast(nextFrameText(m));
+}
 function frameWon(id,side){
   var m=matchById(id); if(!m||!isFrameMatch(m)) return;
   var wasFinished=m.status==="finished";
   if(side==="A") m.scoreA++; else m.scoreB++;
-  m.log.push(side);
+  m.log.push({side:side,ball:currentBall(m),rate:currentRate(m)});
   m.custom=null;               /* any early-checkout choice no longer applies */
   updateMatchStatus(m);
+  save(); render();
+  if(m.type==="bo"&&m.status==="finished"&&!wasFinished) winningPopup(m);
+  else nextFramePopup(m,side);
+}
+function undoFrame(id){
+  var m=matchById(id); if(!m||!m.log.length) return;
+  var last=m.log.pop();
+  var side=logSide(last);
+  if(side==="A") m.scoreA=Math.max(0,m.scoreA-1); else m.scoreB=Math.max(0,m.scoreB-1);
+  /* The undone frame's ball type becomes the current (next) frame type. */
+  m.ball=logBall(m,last); m.nextBall=m.ball;
+  m.rate=logRate(m,last); m.nextRate=m.rate;
+  m.custom=null; updateMatchStatus(m);
   save(); render(); openMatch(id);
-  if(m.status==="finished"&&!wasFinished){
-    var f=bestOfFrames(m.n,Math.max(m.scoreA,m.scoreB),Math.min(m.scoreA,m.scoreB));
-    toast("Winning score reached: "+teamNames(m.winnerSide==="A"?m.teamA:m.teamB)+" leads "+m.scoreA+"-"+m.scoreB+
-      ". You can still add, undo or correct scores until checkout. At checkout the loser gets +"+f.loserPlus+
-      " frames and the winner gets \u2212"+f.winnerMinus+" frames, posted once from the final score.");
-  }
+  toast("Last frame removed \u00b7 "+nextFrameText(m));
 }
 function frameRemove(id,side){
   var m=matchById(id); if(!m||!isFrameMatch(m)) return;
   if(side==="A"){ if(m.scoreA<=0) return; m.scoreA--; }
   else{ if(m.scoreB<=0) return; m.scoreB--; }
-  for(var i=m.log.length-1;i>=0;i--) if(m.log[i]===side){ m.log.splice(i,1); break; }
+  for(var i=m.log.length-1;i>=0;i--) if(logSide(m.log[i])===side){
+    var removed=m.log.splice(i,1)[0];
+    m.ball=logBall(m,removed); m.nextBall=m.ball;
+    m.rate=logRate(m,removed); m.nextRate=m.rate;
+    break;
+  }
   m.custom=null;
   updateMatchStatus(m);
   save(); render(); openMatch(id);
-  toast("Score corrected: "+teamNames(m.teamA)+" "+m.scoreA+" - "+m.scoreB+" "+teamNames(m.teamB));
+  toast("Score corrected: "+teamNames(m.teamA)+" "+m.scoreA+" - "+m.scoreB+" "+teamNames(m.teamB)+
+    " \u00b7 "+nextFrameText(m));
 }
 function addCanteenForm(id){
   var m=matchById(id); if(!m) return;
@@ -926,10 +1084,18 @@ function cancelMatchForm(id){
     '<button class="btn danger" data-action="cancel-no-charge" data-id="'+id+'">Cancel — no charge</button></div>');
 }
 /* ---------- checkout / billing ---------- */
-function distributeFrames(ids,total,sign,kind,note,rate,charges){
+function distributeFrames(ids,total,sign,kind,note,rate,charges,totalAmount,detail){
   var shares;
   if(ids.length>1 && S.settings.doublesFrames==="captain") shares=[total,0];
   else shares=ids.map(function(){return total/ids.length;});
+  if(totalAmount==null) totalAmount=Math.round(total*rate);
+  totalAmount=Math.round(totalAmount);
+  var amountShares;
+  if(ids.length>1 && S.settings.doublesFrames==="captain") amountShares=[totalAmount,0];
+  else{
+    var base=Math.floor(totalAmount/ids.length), rem=totalAmount-base*ids.length;
+    amountShares=ids.map(function(_,i){ return base+(i<rem?1:0); });
+  }
   ids.forEach(function(pid,i){
     if(!shares[i]) return; /* captain mode: partner share is 0 */
     var delta=sign*shares[i];
@@ -938,12 +1104,14 @@ function distributeFrames(ids,total,sign,kind,note,rate,charges){
       delta=-Math.min(Math.abs(delta),Math.max(0,bal));
     }
     if(delta===0 && kind==="winner") {
-      charges.push({playerId:pid,frames:0,amount:0,kind:kind,note:note+" (advance is off, account stopped at zero)"});
+      charges.push({playerId:pid,frames:0,amount:0,kind:kind,rate:rate,detail:detail||"",
+        note:note+" (advance is off, account stopped at zero)"});
       return;
     }
     if(delta===0) return; /* lost 0 frames / partner share 0: no charge, no card */
+    var amt=shares[i]?Math.round(amountShares[i]*Math.abs(delta)/shares[i]):0;
     charges.push({playerId:pid,frames:Math.round(delta*100)/100,
-      amount:Math.round(delta*rate),kind:kind,note:note});
+      amount:delta<0?-amt:amt,kind:kind,rate:rate,detail:detail||"",note:note});
   });
 }
 /* Split a discount across players in proportion to today's charges
@@ -976,9 +1144,13 @@ function discountCharges(charges,discount){
   });
 }
 function computeCheckout(m,discount,payerSide){
-  var charges=[], canteenAmt=m.canteen.reduce(function(s,c){return s+c.price*c.qty;},0);
+  var charges=[], canteenAmt=(m.canteen||[]).reduce(function(s,c){return s+c.price*c.qty;},0);
   var frameAmt=0, centuryAmt=0, minutes=0, loserPlus=0, winnerMinus=0;
   var winnerIds=[], loserIds=[];
+  var rateInfo=isFrameMatch(m)?matchRateInfo(m):null;
+  var effectiveRate=rateInfo?rateInfo.averageRate:currentRate(m);
+  var detailSummary=rateInfo&&rateInfo.mixed
+    ?"Mixed balls ("+rateInfo.counts+") \u2014 average rate "+rs(effectiveRate)+"/frame":"";
   if(m.type==="century"){
     minutes=m.checkoutMinutes||Math.max(1,Math.ceil((Date.now()-m.start)/60000));
     centuryAmt=minutes*m.centuryRate;
@@ -988,25 +1160,28 @@ function computeCheckout(m,discount,payerSide){
         note:"Century "+minutes+" min × "+rs(m.centuryRate)+" — "+tableName(m.table)});
     });
     loserIds=payers;
-  }else if(m.type==="normal"){
-    /* Normal Frames: each side pays frames it lost = frames opponent won.
-       No winner-minus / advance. Doubles share per doubles setting. */
+  }else if(m.type==="normal"||(m.custom&&m.custom.both)){
+    /* Normal Frames (and unfinished Best-of billed for frames played):
+       each side pays frames it lost = frames opponent won, EACH lost frame
+       at its own ball rate. No winner-minus / advance. */
     loserIds=m.teamA.concat(m.teamB); winnerIds=[];
+    var lostByA=rateInfo.entries.filter(function(e){return e.side==="B";});
+    var lostByB=rateInfo.entries.filter(function(e){return e.side==="A";});
+    var label=m.type==="normal"?"Normal Frames":matchLabel(m)+" unfinished";
     distributeFrames(m.teamA,m.scoreB,1,"frame",
-      "Normal Frames lost "+m.scoreB+" frame"+(m.scoreB===1?"":"s")+" — score "+m.scoreA+"-"+m.scoreB+
-      " vs "+teamNames(m.teamB)+" ("+tableName(m.table)+")",m.rate,charges);
+      label+" lost "+m.scoreB+" frame"+(m.scoreB===1?"":"s")+
+      (lostByA.length?" ("+ballCountText(lostByA)+")":"")+" \u2014 score "+m.scoreA+"-"+m.scoreB+
+      " vs "+teamNames(m.teamB)+" ("+tableName(m.table)+")",
+      effectiveRate,charges,entriesAmount(lostByA),
+      isMixedBalls(lostByA)?"("+ballCountText(lostByA)+")":"");
     distributeFrames(m.teamB,m.scoreA,1,"frame",
-      "Normal Frames lost "+m.scoreA+" frame"+(m.scoreA===1?"":"s")+" — score "+m.scoreA+"-"+m.scoreB+
-      " vs "+teamNames(m.teamA)+" ("+tableName(m.table)+")",m.rate,charges);
-    frameAmt=(m.scoreA+m.scoreB)*m.rate;
+      label+" lost "+m.scoreA+" frame"+(m.scoreA===1?"":"s")+
+      (lostByB.length?" ("+ballCountText(lostByB)+")":"")+" \u2014 score "+m.scoreA+"-"+m.scoreB+
+      " vs "+teamNames(m.teamA)+" ("+tableName(m.table)+")",
+      effectiveRate,charges,entriesAmount(lostByB),
+      isMixedBalls(lostByB)?"("+ballCountText(lostByB)+")":"");
+    frameAmt=entriesAmount(lostByA)+entriesAmount(lostByB);
     loserPlus=m.scoreA+m.scoreB; winnerMinus=0;
-  }else if(m.custom && m.custom.both){
-    loserIds=m.teamA.concat(m.teamB);
-    distributeFrames(m.teamA,m.scoreB,1,"frame",
-      matchLabel(m)+" unfinished — "+m.scoreA+"-"+m.scoreB+" vs "+teamNames(m.teamB)+" ("+tableName(m.table)+")",m.rate,charges);
-    distributeFrames(m.teamB,m.scoreA,1,"frame",
-      matchLabel(m)+" unfinished — "+m.scoreA+"-"+m.scoreB+" vs "+teamNames(m.teamA)+" ("+tableName(m.table)+")",m.rate,charges);
-    frameAmt=(m.scoreA+m.scoreB)*m.rate; loserPlus=m.scoreA+m.scoreB;
   }else{
     winnerIds=m.winnerSide==="A"?m.teamA:m.teamB;
     loserIds=m.winnerSide==="A"?m.teamB:m.teamA;
@@ -1014,11 +1189,44 @@ function computeCheckout(m,discount,payerSide){
       :bestOfFrames(m.n,Math.max(m.scoreA,m.scoreB),Math.min(m.scoreA,m.scoreB));
     loserPlus=f.loserPlus; winnerMinus=f.winnerMinus;
     if(S.settings.billingRule==="split"){ loserPlus=loserPlus/2; winnerMinus=winnerMinus/2; }
-    frameAmt=Math.round(loserPlus*m.rate);
-    distributeFrames(loserIds,loserPlus,1,"frame",
-      matchLabel(m)+" lost "+m.scoreA+"-"+m.scoreB+" vs "+teamNames(winnerIds)+" ("+tableName(m.table)+")",m.rate,charges);
-    if(winnerMinus>0) distributeFrames(winnerIds,winnerMinus,-1,"winner",
-      matchLabel(m)+" won "+m.scoreA+"-"+m.scoreB+" vs "+teamNames(loserIds)+" — frames deducted ("+tableName(m.table)+")",m.rate,charges);
+    var loserAmt, winnerAmt;
+    if(m.custom){
+      /* Bill for frames played: each side's frames at their own ball rates. */
+      var winSide=m.winnerSide, loseSide=winSide==="A"?"B":"A";
+      var lostByLoser=rateInfo.entries.filter(function(e){return e.side===winSide;});
+      var lostByWinner=rateInfo.entries.filter(function(e){return e.side===loseSide;});
+      var splitFactor=S.settings.billingRule==="split"?0.5:1;
+      loserAmt=Math.round(entriesAmount(lostByLoser)*splitFactor);
+      winnerAmt=Math.round(entriesAmount(lostByWinner)*splitFactor);
+      var loserDetail=isMixedBalls(lostByLoser)?"("+ballCountText(lostByLoser)+")":"";
+      var winnerDetail=isMixedBalls(lostByWinner)?"("+ballCountText(lostByWinner)+")":"";
+      frameAmt=loserAmt;
+      distributeFrames(loserIds,loserPlus,1,"frame",
+        matchLabel(m)+" lost "+m.scoreA+"-"+m.scoreB+
+        (lostByLoser.length?" ("+ballCountText(lostByLoser)+")":"")+
+        " vs "+teamNames(winnerIds)+" ("+tableName(m.table)+")",
+        effectiveRate,charges,loserAmt,loserDetail);
+      if(winnerMinus>0) distributeFrames(winnerIds,winnerMinus,-1,"winner",
+        matchLabel(m)+" won "+m.scoreA+"-"+m.scoreB+
+        (lostByWinner.length?" ("+ballCountText(lostByWinner)+")":"")+
+        " vs "+teamNames(loserIds)+" \u2014 frames deducted ("+tableName(m.table)+")",
+        effectiveRate,charges,winnerAmt,winnerDetail);
+    }else{
+      /* Best-of fixed frames: same ball type = that rate exactly; mixed
+         balls = average rate of frames played, rounded to nearest rupee. */
+      frameAmt=Math.round(loserPlus*effectiveRate);
+      winnerAmt=Math.round(winnerMinus*effectiveRate);
+      var ballNote=rateInfo.entries.length?" ("+rateInfo.counts+
+        (rateInfo.mixed?", average rate "+rs(effectiveRate)+"/frame":"")+")":"";
+      distributeFrames(loserIds,loserPlus,1,"frame",
+        matchLabel(m)+" lost "+m.scoreA+"-"+m.scoreB+ballNote+
+        " vs "+teamNames(winnerIds)+" ("+tableName(m.table)+")",
+        effectiveRate,charges,frameAmt,detailSummary);
+      if(winnerMinus>0) distributeFrames(winnerIds,winnerMinus,-1,"winner",
+        matchLabel(m)+" won "+m.scoreA+"-"+m.scoreB+ballNote+
+        " vs "+teamNames(loserIds)+" \u2014 frames deducted ("+tableName(m.table)+")",
+        effectiveRate,charges,winnerAmt,detailSummary);
+    }
   }
   var extraPayers;
   if(m.type==="century") extraPayers=loserIds;
@@ -1041,7 +1249,8 @@ function computeCheckout(m,discount,payerSide){
   var total=Math.max(0,frameAmt+centuryAmt+canteenAmt-discount);
   return {charges:charges,frameAmt:frameAmt,centuryAmt:centuryAmt,canteenAmt:canteenAmt,
     minutes:minutes,total:total,loserPlus:loserPlus,winnerMinus:winnerMinus,
-    loserIds:loserIds,winnerIds:winnerIds};
+    loserIds:loserIds,winnerIds:winnerIds,effectiveRate:effectiveRate,
+    detail:detailSummary,ballCounts:rateInfo?rateInfo.counts:""};
 }
 
 /* ---- payment breakdown: current match (today) vs previous pending ----
@@ -1062,11 +1271,13 @@ function checkoutBreakdown(m,c){
     if(!map[ch.playerId]){
       var prev=balance(ch.playerId);
       map[ch.playerId]={playerId:ch.playerId,name:playerName(ch.playerId),
-        currentFrames:0,currentAmount:0,canteenAmount:0,discount:0,
+        currentFrames:0,currentAmount:0,canteenAmount:0,discount:0,detail:"",
         prevFrames:prev.frames,prevAmount:prev.amount};
       order.push(ch.playerId);
     }
     var r=map[ch.playerId];
+    if(ch.detail&&r.detail.indexOf(ch.detail)<0)
+      r.detail=r.detail?r.detail+" \u00b7 "+ch.detail:ch.detail;
     if(ch.kind==="discount") r.discount+=-ch.amount;
     else{
       r.currentFrames+=Number(ch.frames)||0;
@@ -1078,7 +1289,7 @@ function checkoutBreakdown(m,c){
     if(!map[pid]){
       var prev=balance(pid);
       map[pid]={playerId:pid,name:playerName(pid),currentFrames:0,currentAmount:0,
-        canteenAmount:0,discount:0,prevFrames:prev.frames,prevAmount:prev.amount};
+        canteenAmount:0,discount:0,detail:"",prevFrames:prev.frames,prevAmount:prev.amount};
       order.push(pid);
     }
   });
@@ -1136,11 +1347,12 @@ function simplePlayerLines(r,ctx){
   if(r.canteenAmount>0) parts++;
   if(r.discount>0) parts++;
   if(r.netAmount<0&&parts<=1){
-    if(r.currentFrames<0&&frameAmt<0)
-      return [{kind:"advance",label:"Payable by Club: "+rs(Math.abs(r.netAmount))+
-        " \u2014 "+r.name+" won, "+frameWord(r.currentFrames)+" advance"}];
-    return [{kind:"advance",label:"Payable by Club: "+rs(Math.abs(r.netAmount))+
-      " \u2014 "+r.name+" advance"+(r.prevFrames?" ("+frameWord(r.prevFrames)+")":"")}];
+    var advLine=(r.currentFrames<0&&frameAmt<0)
+      ?{kind:"advance",label:"Payable by Club: "+rs(Math.abs(r.netAmount))+
+        " \u2014 "+r.name+" won, "+frameWord(r.currentFrames)+" advance"}
+      :{kind:"advance",label:"Payable by Club: "+rs(Math.abs(r.netAmount))+
+        " \u2014 "+r.name+" advance"+(r.prevFrames?" ("+frameWord(r.prevFrames)+")":"")};
+    return r.detail?[advLine,{kind:"note",label:r.detail}]:[advLine];
   }
   var lines=[], head=r.name;
   if(r.currentFrames>0)
@@ -1151,6 +1363,7 @@ function simplePlayerLines(r,ctx){
   else if(ctx.century&&frameAmt>0)
     head=r.name+(ctx.minutes?" \u2014 "+ctx.minutes+" min":" \u2014 time charge");
   lines.push({kind:"head",label:head});
+  if(r.detail) lines.push({kind:"note",label:r.detail});
   if(frameAmt!==0||(!r.prevAmount&&!r.canteenAmount&&!r.discount))
     lines.push({label:ctx.century?"Today's time":"Today's match",amount:frameAmt});
   if(r.prevAmount>0)
@@ -1284,7 +1497,11 @@ function checkoutForm(id){
         '</strong> is leading '+m.scoreA+'-'+m.scoreB+' but has not reached the winning score ('+
         need+' frames). Confirm the winner, bill only the frames already played, or go back and '+
         'add more scores. Frames are posted only once, at checkout.</p>';
+    var confirmInfo=matchRateInfo(m);
     openSheet(head+intro+
+      (confirmInfo.mixed?'<p class="small muted">Mixed balls ('+esc(confirmInfo.counts)+
+        ') \u2014 fixed frames will be valued at the average rate <strong>'+
+        rs(confirmInfo.averageRate)+'/frame</strong>.</p>':"")+
       '<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
       '<button class="btn primary" data-action="checkout-confirm-winner" data-id="'+id+'" data-side="A">\u2713 '+
         esc(teamNames(m.teamA))+' won \u2014 loser +'+fmtFrames(fFixed.loserPlus)+
@@ -1394,7 +1611,9 @@ function postMatchCharges(m,c,billId,now){
   c.charges.forEach(function(ch){ if(!before[ch.playerId]) before[ch.playerId]=balance(ch.playerId); });
   c.charges.forEach(function(ch){
     S.ledger.push({id:uid(),ts:now,playerId:ch.playerId,type:ch.kind,frames:ch.frames,
-      amount:ch.amount,rate:ch.kind==="frame"||ch.kind==="winner"?m.rate:null,
+      amount:ch.amount,rate:ch.kind==="frame"||ch.kind==="winner"
+        ?(ch.rate!=null?ch.rate:currentRate(m)):null,
+      ballDetail:ch.detail||"",
       table:m.table,method:null,note:ch.note,billId:billId,shiftId:openShiftId()});
   });
   c.charges.forEach(function(ch){
@@ -1423,7 +1642,7 @@ function saveCheckout(id){
   var method=val("co-method")||"Cash";
   var billId=uid(), now=Date.now();
   postMatchCharges(m,c,billId,now);  /* frames posted exactly once, here */
-  var clearRate=isFrameMatch(m)?m.rate:(S.settings.rates["15"]||150);
+  var clearRate=isFrameMatch(m)?(c.effectiveRate||currentRate(m)):(S.settings.rates["15"]||150);
   rows.forEach(function(r){
     var alloc=a.alloc[r.playerId]||0;
     if(alloc<=0) return;
@@ -1441,7 +1660,7 @@ function saveCheckout(id){
   var breakdown=rows.map(function(r){
     return {playerId:r.playerId,name:r.name,
       currentFrames:r.currentFrames,currentAmount:r.currentAmount,
-      canteenAmount:r.canteenAmount,discount:r.discount,
+      canteenAmount:r.canteenAmount,discount:r.discount,detail:r.detail||"",
       prevFrames:r.prevFrames,prevAmount:r.prevAmount,
       combinedAmount:r.combinedAmount,netFrames:r.netFrames,netAmount:r.netAmount,
       paidAlloc:a.alloc[r.playerId]||0,
@@ -1456,7 +1675,8 @@ function saveCheckout(id){
     score:isFrameMatch(m)?m.scoreA+"-"+m.scoreB:null,minutes:c.minutes||null,
     teamA:teamNames(m.teamA),teamB:teamNames(m.teamB),
     loserNames:teamNames(c.loserIds),winnerNames:c.winnerIds.length?teamNames(c.winnerIds):"",
-    loserPlus:c.loserPlus,winnerMinus:c.winnerMinus,rate:m.rate,centuryRate:m.centuryRate,
+    loserPlus:c.loserPlus,winnerMinus:c.winnerMinus,rate:c.effectiveRate||currentRate(m),
+    ballCounts:c.ballCounts||"",frameDetail:c.detail||"",centuryRate:m.centuryRate,
     frameAmt:c.frameAmt,centuryAmt:c.centuryAmt,canteen:m.canteen.slice(),canteenAmt:c.canteenAmt,
     discount:x.discount,total:c.total,paid:paid,method:paid>0?method:null,
     payableTotal:positiveNet,remainingAfter:remaining,breakdown:breakdown,
@@ -1489,7 +1709,8 @@ function saveCheckout(id){
 }
 function billText(b){
   var lines=[S.settings.clubName,fmtDT(b.ts),tableName(b.table)+" \u00b7 "+b.matchLabel+(b.score?" \u00b7 Score "+b.score:"")+(b.minutes?" \u00b7 "+b.minutes+" min":""),
-    b.teamA+" vs "+b.teamB,"------------------------------"];
+    b.teamA+" vs "+b.teamB].concat(b.ballCounts?["Frames: "+b.ballCounts]:[])
+    .concat(["------------------------------"]);
   if(b.breakdown&&b.breakdown.length){
     var ctx={century:!!b.minutes&&!b.score,normal:b.matchType==="normal"||b.matchLabel==="Normal Frames",both:!b.winnerNames&&!b.minutes&&b.matchLabel!=="Normal Frames",minutes:b.minutes,showPaid:true,method:b.method};
     lines=lines.concat(breakdownTextLines(b.breakdown,b.paid,
@@ -1517,7 +1738,8 @@ function receiptHTML(b){
     '<div class="c">'+esc(fmtDT(b.ts))+'</div><div class="dash"></div>'+
     '<div class="b">'+esc(tableName(b.table))+'</div><div>'+esc(b.matchLabel)+
     (b.score?" \u00b7 Score "+esc(b.score):"")+(b.minutes?" \u00b7 "+b.minutes+" min":"")+'</div>'+
-    '<div>'+esc(b.teamA)+' vs '+esc(b.teamB)+'</div><div class="dash"></div>';
+    '<div>'+esc(b.teamA)+' vs '+esc(b.teamB)+'</div>'+
+    (b.ballCounts?'<div>Frames: '+esc(b.ballCounts)+'</div>':"")+'<div class="dash"></div>';
   if(b.breakdown&&b.breakdown.length){
     var remaining=b.remainingAfter!=null?b.remainingAfter:Math.max(0,(b.payableTotal||0)-b.paid);
     var ctx={century:!!b.minutes&&!b.score,normal:b.matchType==="normal"||b.matchLabel==="Normal Frames",both:!b.winnerNames&&!b.minutes&&b.matchLabel!=="Normal Frames",minutes:b.minutes,showPaid:true,method:b.method};
@@ -1593,10 +1815,17 @@ function settlementData(pid){
       frameAmt:mine.filter(function(ch){return ch.kind!=="canteen";})
         .reduce(function(x,ch){return x+ch.amount;},0)};
   });
+  var detailParts=[];
+  items.forEach(function(i){
+    i.c.charges.forEach(function(ch){
+      if(ch.playerId===pid&&ch.detail&&detailParts.indexOf(ch.detail)<0)
+        detailParts.push(ch.detail);
+    });
+  });
   var matchShare=items.reduce(function(x,i){return x+i.share;},0);
   var canteenShare=items.reduce(function(x,i){return x+i.canteen;},0);
   var matchFrames=items.reduce(function(x,i){return x+i.frames;},0);
-  return {prev:prev,items:items,playing:playing,matchShare:matchShare,
+  return {prev:prev,items:items,playing:playing,matchShare:matchShare,detail:detailParts.join(" \u00b7 "),
     canteenShare:canteenShare,matchFrames:Math.round(matchFrames*100)/100,
     totalBefore:prev.amount+matchShare};
 }
@@ -1612,15 +1841,17 @@ function simpleSettlementLines(pid,d,discount,paid,method){
   if(d.canteenShare>0) parts++;
   if(discount>0) parts++;
   if(signedNet<0&&parts<=1){
-    if(d.matchFrames<0&&frameAmt<0)
-      return [{kind:"advance",label:"Payable by Club: "+rs(Math.abs(signedNet))+
-        " \u2014 "+name+" won, "+frameWord(d.matchFrames)+" advance"}];
-    return [{kind:"advance",label:"Payable by Club: "+rs(Math.abs(signedNet))+
-      " \u2014 "+name+" advance"+(d.prev.frames?" ("+frameWord(d.prev.frames)+")":"")}];
+    var advLine2=(d.matchFrames<0&&frameAmt<0)
+      ?{kind:"advance",label:"Payable by Club: "+rs(Math.abs(signedNet))+
+        " \u2014 "+name+" won, "+frameWord(d.matchFrames)+" advance"}
+      :{kind:"advance",label:"Payable by Club: "+rs(Math.abs(signedNet))+
+        " \u2014 "+name+" advance"+(d.prev.frames?" ("+frameWord(d.prev.frames)+")":"")};
+    return d.detail?[advLine2,{kind:"note",label:d.detail}]:[advLine2];
   }
   var lines=[];
   lines.push({kind:"head",label:d.matchFrames>0?name+" lost "+frameWord(d.matchFrames)
     :d.matchFrames<0?name+" won \u2014 "+frameWord(d.matchFrames)+" deducted":name});
+  if(d.detail) lines.push({kind:"note",label:d.detail});
   if(d.items.length&&(frameAmt!==0||(!d.prev.amount&&!d.canteenShare)))
     lines.push({label:"Today's match"+
       (d.items.length>1?" ("+d.items.length+" matches)":""),amount:frameAmt});
@@ -1721,7 +1952,7 @@ function saveSettlement(pid){
     var breakdown=rows0.map(function(r){
       return {playerId:r.playerId,name:r.name,
         currentFrames:r.currentFrames,currentAmount:r.currentAmount,
-        canteenAmount:r.canteenAmount,discount:r.discount,
+        canteenAmount:r.canteenAmount,discount:r.discount,detail:r.detail||"",
         prevFrames:0,prevAmount:0,
         combinedAmount:r.currentAmount,netFrames:r.currentFrames,
         netAmount:r.currentAmount-r.discount,
@@ -1733,7 +1964,8 @@ function saveSettlement(pid){
       score:isFrameMatch(i.m)?i.m.scoreA+"-"+i.m.scoreB:null,minutes:i.c.minutes||null,
       teamA:teamNames(i.m.teamA),teamB:teamNames(i.m.teamB),
       loserNames:teamNames(i.c.loserIds),winnerNames:i.c.winnerIds.length?teamNames(i.c.winnerIds):"",
-      loserPlus:i.c.loserPlus,winnerMinus:i.c.winnerMinus,rate:i.m.rate,centuryRate:i.m.centuryRate,
+      loserPlus:i.c.loserPlus,winnerMinus:i.c.winnerMinus,rate:i.c.effectiveRate||currentRate(i.m),
+      ballCounts:i.c.ballCounts||"",frameDetail:i.c.detail||"",centuryRate:i.m.centuryRate,
       frameAmt:i.c.frameAmt,centuryAmt:i.c.centuryAmt,canteen:i.m.canteen.slice(),canteenAmt:i.c.canteenAmt,
       discount:0,total:i.c.total,paid:billPaid,method:billPaid>0?method:null,
       payableTotal:payableTotal,remainingAfter:payableTotal-billPaid,breakdown:breakdown,
@@ -1747,8 +1979,8 @@ function saveSettlement(pid){
   }
   var balAfterCharges=balance(pid);
   if(x.paid>0){
-    var rate=(d.items.length&&isFrameMatch(d.items[0].m)&&d.items[0].m.rate)
-      ?d.items[0].m.rate:(S.settings.rates["15"]||150), clearFrames=0;
+    var rate=(d.items.length&&isFrameMatch(d.items[0].m)&&d.items[0].c.effectiveRate)
+      ?d.items[0].c.effectiveRate:(S.settings.rates["15"]||150), clearFrames=0;
     if(balAfterCharges.frames>0)
       clearFrames=(x.paid>=x.total&&x.total>0)?balAfterCharges.frames
         :Math.min(balAfterCharges.frames,x.paid/rate);
@@ -2122,7 +2354,9 @@ function viewSettings(){
   html+='<div class="card" style="margin-top:14px"><h3>Frame charging rules</h3>'+
     '<div class="rules">'+
     '<div class="rule"><div class="rname">Normal Frames</div>'+
-    '<div class="rdesc">Each player pays for the frames he lost.</div></div>'+
+    '<div class="rdesc">Each player pays for the frames he lost, each lost frame at its own ball rate.</div></div>'+
+    '<div class="rule"><div class="rname">Next frame</div>'+
+    '<div class="rdesc">After each frame, choose 6, 10 or 15 Ball for the next frame. Mixed Best-of frames use the average rate.</div></div>'+
     [1,3,5,7,9,11].map(function(n){
       var f=bestOfFrames(n,Math.ceil(n/2),Math.floor(n/2));
       var desc=n===1?"Loser pays 1 frame."
@@ -2306,18 +2540,15 @@ document.addEventListener("click",function(ev){
   }
   else if(a==="sm-start") doStartMatch();
   else if(a==="frame-won") frameWon(id,el.getAttribute("data-side"));
+  else if(a==="next-ball") setNextBall(id,el.getAttribute("data-b"));
+  else if(a==="next-keep") openMatch(id);
   else if(a==="frame-remove") frameRemove(id,el.getAttribute("data-side"));
   else if(a==="checkout-confirm-winner"){
     var mw=matchById(id);
     if(mw){ mw.status="finished"; mw.winnerSide=el.getAttribute("data-side"); mw.custom=null;
       save(); render(); checkoutForm(id); }
   }
-  else if(a==="undo-frame"){
-    var m=matchById(id);
-    if(m&&m.log.length){ var last=m.log.pop(); if(last==="A") m.scoreA--; else m.scoreB--;
-      m.custom=null; updateMatchStatus(m);
-      save(); render(); openMatch(id); }
-  }
+  else if(a==="undo-frame") undoFrame(id);
   else if(a==="add-canteen") addCanteenForm(id);
   else if(a==="canteen-qty"){
     var mm=matchById(id), item=S.settings.canteen[Number(el.getAttribute("data-i"))];
@@ -2345,6 +2576,7 @@ document.addEventListener("click",function(ev){
   else if(a==="change-table") changeTableForm(id);
   else if(a==="do-change-table"){
     var m3=matchById(id); m3.table=Number(el.getAttribute("data-table"));
+    if(isFrameMatch(m3)){ m3.rate=frameRateFor(m3.table,currentBall(m3),m3.doubles); m3.nextRate=m3.rate; }
     save(); render(); toast("Match moved to "+tableName(m3.table)); openMatch(id);
   }
   else if(a==="cancel-match") cancelMatchForm(id);
@@ -2599,6 +2831,32 @@ setInterval(function(){
   console.assert(byId.__a&&byId.__a.frames===3&&byId.__a.amount===360&&
     byId.__b&&byId.__b.frames===4&&byId.__b.amount===480&&c.winnerMinus===0,
     "Normal Frames rule check failed",c);
+  /* Mixed normal: A won 2x15 Ball (150) + 1x6 Ball (100), B won 1x10 Ball (120).
+     A lost 1 frame = Rs 120; B lost 3 frames = 150+150+100 = Rs 400. */
+  var probe2={type:"normal",table:0,teamA:["__a"],teamB:["__b"],scoreA:3,scoreB:1,
+    ball:15,rate:150,nextBall:15,nextRate:150,canteen:[],custom:null,
+    log:[{side:"A",ball:15,rate:150},{side:"A",ball:15,rate:150},
+         {side:"B",ball:10,rate:120},{side:"A",ball:6,rate:100}]};
+  var c2=computeCheckout(probe2,0,"A"), by2={};
+  c2.charges.forEach(function(ch){ by2[ch.playerId]=ch; });
+  console.assert(by2.__a.amount===120&&by2.__b.amount===400&&
+    by2.__b.detail.indexOf("15 Ball")>=0,
+    "Mixed Normal Frames check failed",c2);
+  /* Best-of 3 mixed 150+120+100: average Rs 123, loser +2 = Rs 246, winner -1 = -Rs 123. */
+  var probe3={type:"bo",n:3,table:0,teamA:["__a"],teamB:["__b"],scoreA:2,scoreB:1,
+    winnerSide:"A",status:"finished",ball:6,rate:100,nextBall:6,nextRate:100,
+    canteen:[],custom:null,
+    log:[{side:"A",ball:15,rate:150},{side:"B",ball:10,rate:120},{side:"A",ball:6,rate:100}]};
+  var c3=computeCheckout(probe3,0,"A"), by3={};
+  c3.charges.forEach(function(ch){ by3[ch.playerId]=ch; });
+  console.assert(c3.effectiveRate===123&&by3.__b.frames===2&&by3.__b.amount===246&&
+    by3.__a.frames===-1&&by3.__a.amount===-123,
+    "Mixed Best-of average check failed",c3);
+  /* Old saved match: string log, no nextBall. */
+  var probe4={type:"normal",table:0,teamA:["__a"],teamB:["__b"],scoreA:1,scoreB:1,
+    ball:10,rate:120,canteen:[],custom:null,log:["A","B"]};
+  var c4=computeCheckout(probe4,0,"A");
+  console.assert(c4.frameAmt===240,"Old saved match check failed",c4);
 })();
 render();
 </script>
