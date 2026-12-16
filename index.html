@@ -140,7 +140,9 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--felt);outline-of
 .sheet h2{font-size:20px}
 .sheet-foot{position:sticky;bottom:-20px;background:var(--surface);z-index:3;
   padding:12px 0 20px;border-top:1px solid var(--line)}
-.sheet .close{margin-left:auto}
+.sheet .close{margin-left:auto;flex:none}
+.sheet-head>div:first-child{flex:1;min-width:0}
+.sheet-head h2{overflow-wrap:anywhere}
 .iconbtn{min-width:44px;min-height:44px;border-radius:50%;border:1px solid var(--line);background:var(--surface2);font-size:18px}
 .scorebtns{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
 .scorebtn{min-height:104px;border-radius:16px;border:2px solid var(--felt);background:var(--green-bg);
@@ -247,6 +249,18 @@ table.led th{color:var(--muted);font-size:12.5px}
 .kv>strong{white-space:nowrap;flex:none}
 .switchrow>div:first-child{min-width:0}
 .btn.canteen{background:var(--gold-bg);border-color:var(--gold);color:var(--ink)}
+.order-player{display:flex;align-items:center;gap:12px;width:100%;text-align:left;
+  min-height:68px;padding:13px 14px;margin-top:10px;border:2px solid var(--line);
+  border-radius:14px;background:var(--surface2);color:var(--ink);font:inherit}
+.order-player:active{border-color:var(--gold);background:var(--gold-bg)}
+.order-player .op-main{flex:1;min-width:0}
+.order-player .op-name{display:block;font-size:18px;font-weight:850;overflow-wrap:anywhere}
+.order-player .op-sub{display:block;margin-top:2px;font-size:13.5px;color:var(--muted);overflow-wrap:anywhere}
+.order-player .op-total{flex:none;text-align:right;font-weight:850;white-space:nowrap}
+.order-player .op-arrow{flex:none;font-size:22px;color:var(--muted)}
+.canteen-qty-num{min-width:34px;text-align:center;font-size:17px}
+@media(max-width:420px){.order-player{padding:12px 10px;gap:9px}
+  .order-player .op-name{font-size:16.5px}.order-player .op-total{font-size:14px}}
 .b-low{background:var(--gold-bg);color:var(--gold)}
 .b-out{background:var(--red-bg);color:var(--red)}
 .b-ok{background:var(--green-bg);color:var(--felt)}
@@ -384,6 +398,13 @@ function normalizeState(st){
       return typeof e==="string"?{side:e,ball:m.firstBall,rate:m.firstRate}:e;
     });
     if(!Array.isArray(m.canteen)) m.canteen=[];
+    /* Player-wise canteen: new lines carry playerId. Old saved lines have
+       no playerId and stay legacy table canteen, billed as before. */
+    m.canteen=m.canteen.filter(function(c){return c&&(Number(c.qty)||0)>0;}).map(function(c){
+      c.qty=Number(c.qty)||0; c.price=Number(c.price)||0;
+      if(!c.playerId) delete c.playerId;
+      return c;
+    });
     if(m.type==="century"&&Array.isArray(m.centuryPlayers)){
       if(!(Number(m.target)>0)) m.target=100;
       if(!Array.isArray(m.centuryLog)) m.centuryLog=[];
@@ -655,6 +676,40 @@ function restoreCanteenStock(canteen){
     if(item&&item.stock!=null) item.stock+=Number(c.qty)||0;
   });
 }
+/* ---- player-wise canteen ----
+   Each new canteen line on a match is {name,price,qty,stockItem?,playerId}
+   and is charged to that player personally at checkout. Lines saved by
+   older versions have no playerId: legacy table canteen, billed exactly
+   as before (first payer / split rule), never double-counted. */
+function canteenLineAmount(c){ return (Number(c.price)||0)*(Number(c.qty)||0); }
+function canteenLinesFor(m,pid){
+  return (m.canteen||[]).filter(function(c){return pid?c.playerId===pid:!c.playerId;});
+}
+function canteenTotalFor(m,pid){
+  return canteenLinesFor(m,pid).reduce(function(s,c){return s+canteenLineAmount(c);},0);
+}
+function canteenTableTotal(m){
+  return (m.canteen||[]).reduce(function(s,c){return s+canteenLineAmount(c);},0);
+}
+function canteenItemsText(lines){
+  return (lines||[]).map(function(c){return c.name+" \u00d7"+c.qty;}).join(", ");
+}
+/* Players who ordered, in match order (any other id afterwards). */
+function canteenOrdererIds(m){
+  var ids=matchPlayerIds(m).filter(function(pid){return canteenTotalFor(m,pid)>0;});
+  (m.canteen||[]).forEach(function(c){
+    if(c.playerId&&ids.indexOf(c.playerId)<0&&canteenTotalFor(m,c.playerId)>0) ids.push(c.playerId);
+  });
+  return ids;
+}
+function canteenBillCopy(m){
+  return (m.canteen||[]).map(function(c){
+    var out={name:c.name,price:c.price,qty:c.qty};
+    if(c.stockItem) out.stockItem=c.stockItem;
+    if(c.playerId){ out.playerId=c.playerId; out.playerName=playerName(c.playerId); }
+    return out;
+  });
+}
 
 function offPeakActive(now){
   var o=S.settings.offPeak; if(!o.enabled) return false;
@@ -853,7 +908,9 @@ function viewTables(){
             var badge=cp.status==="winner"?'<span class="badge b-winner">Winner '+cp.finishOrder+'</span>'
               :cp.status==="loser"?'<span class="badge b-loser">Loser</span>'
               :'<span class="badge b-play">Playing</span>';
-            return '<div class="mini-player"><span class="mn">'+esc(playerName(cp.playerId))+'</span>'+
+            var cpCanteen=canteenTotalFor(m,cp.playerId);
+            return '<div class="mini-player"><span class="mn">'+esc(playerName(cp.playerId))+
+              (cpCanteen?' <span class="muted small">\u00b7 \u2615 Canteen '+rs(cpCanteen)+'</span>':"")+'</span>'+
               '<span>'+badge+' <strong>'+cp.score+' / '+m.target+'</strong></span></div>';
           }).join("")+'</div>';
       }
@@ -875,7 +932,7 @@ function viewTables(){
         (isFrameMatch(m)?'<div class="small" style="margin-top:4px"><strong>Score: '+esc(teamNames(m.teamA))+' '+m.scoreA+' - '+m.scoreB+' '+esc(teamNames(m.teamB))+'</strong>'+
         (finished||m.type==="normal"?' · you can still add or correct scores until checkout':"")+'</div>':"")+
         '<div class="small" style="margin-top:4px">'+esc(matchSoFar(m))+
-        (m.canteen.length?' · Canteen: '+rs(m.canteen.reduce(function(s,c){return s+c.price*c.qty;},0)):"")+'</div>'+
+        (m.canteen.length?' · Canteen total: '+rs(canteenTableTotal(m)):"")+'</div>'+
         '<div class="btnrow"><button class="btn primary" data-action="open-match" data-id="'+m.id+'">🎱 Add Score</button>'+
         '<button class="btn gold" data-action="checkout" data-id="'+m.id+'">💵 Checkout / Bill</button></div>'+
         '<div class="btnrow" style="margin-top:9px"><button class="btn canteen block" data-action="add-canteen" data-id="'+m.id+'">☕ Canteen Order</button></div></div>';
@@ -1046,7 +1103,7 @@ function closeSheet(){
   }
 }
 function sheetHead(title, sub){
-  return '<div class="row"><div><h2>'+esc(title)+'</h2>'+(sub?'<div class="muted small">'+esc(sub)+'</div>':"")+
+  return '<div class="row sheet-head"><div><h2>'+esc(title)+'</h2>'+(sub?'<div class="muted small">'+esc(sub)+'</div>':"")+
     '</div><button class="iconbtn close" data-action="close-sheet" aria-label="Close">✕</button></div>';
 }
 function confirmSheet(title, body, yesLabel, cb, danger){
@@ -1157,7 +1214,7 @@ function renderStartForm(keep){
       "<strong>+2 to +7 and +10</strong>, then press <strong>Submit</strong> to add that break to his previous total score. "+
       "Whoever reaches the target on Submit is marked <strong>Winner</strong> and stops. "+
       "The <strong>last player left is the Loser and pays per minute</strong>: minutes \u00d7 "+rs(S.settings.centuryRate)+
-      "/min. Winners pay nothing. No frames will be added to any account."
+      "/min. Winners pay no Century charge (their own canteen order is billed to them). No frames will be added to any account."
     : s.type==="normal"
     ? "Normal Frames rule: play <strong>any number of frames</strong>. At checkout <strong>each player pays for the frames he lost</strong>, "+
       "each lost frame at <strong>its own ball rate</strong>. The first frame is "+s.ball+" Ball ("+rs(rate)+"); after every frame a popup asks "+
@@ -1277,7 +1334,7 @@ function nextFrameBar(m){
 function openMatch(id){
   var m=matchById(id); if(!m) return;
   var finished=m.status==="finished";
-  var canteenTotal=m.canteen.reduce(function(s,c){return s+c.price*c.qty;},0);
+  var canteenTotal=canteenTableTotal(m);
   var head=sheetHead(tableName(m.table)+" — "+matchLabel(m)+(isFrameMatch(m)?" · "+nextFrameText(m):""),
     "In: "+fmtTime(m.start)+(isMultiCentury(m)?"":" · elapsed "+elapsedText(m.start))+" · "+
     (m.type==="century"?"Rate "+rs(m.centuryRate)+"/min"+(isMultiCentury(m)?" · Target "+m.target:""):nextFrameText(m)));
@@ -1298,7 +1355,7 @@ function openMatch(id){
       (finished&&m.loserId
         ?'<div style="margin-top:8px"><span class="badge b-loser">Loser: '+esc(playerName(m.loserId))+
           ' pays '+rs(cmins*m.centuryRate)+'</span></div>'
-        :'<div class="small" style="margin-top:8px">Last player left pays per minute. Winners pay nothing.</div>')+
+        :'<div class="small" style="margin-top:8px">Last player left pays per minute. Winners pay no Century charge \u2014 their own canteen is billed to them.</div>')+
       (cwins.length?'<div class="small" style="margin-top:6px"><strong>Winners:</strong> '+
         cwins.map(function(cp){return esc(playerName(cp.playerId))+" (Winner "+cp.finishOrder+", "+cp.score+")";}).join(", ")+'</div>':"")+
       '</div>'+
@@ -1316,6 +1373,11 @@ function openMatch(id){
           '<div class="cscore">'+cp.score+' <small>/ '+m.target+'</small></div>'+
           '<div class="progress" aria-hidden="true"><span style="width:'+pct+'%"></span></div>'+
           '<div class="cbreaks">'+esc(centuryBreaksText(cp))+'</div>'+
+          (canteenTotalFor(m,cp.playerId)>0
+            ?'<div class="small" style="margin-top:5px"><strong>\u2615 Canteen: '+
+              rs(canteenTotalFor(m,cp.playerId))+'</strong> <span class="muted">('+
+              esc(canteenItemsText(canteenLinesFor(m,cp.playerId)))+')</span></div>'
+            :'<div class="small muted" style="margin-top:5px">\u2615 No canteen order yet</div>')+
           (locked
             ?(cp.status==="winner"?'<div class="small muted" style="margin-top:8px">Target completed \u2014 card locked, no more scoring.</div>'
               :cp.status==="loser"?'<div class="small muted" style="margin-top:8px">Last player left \u2014 card locked.</div>':"")
@@ -1370,14 +1432,24 @@ function openMatch(id){
       (m.log.length?'<p class="small muted">Frame history: '+esc(frameHistoryText(m))+'</p>':"");
   }
   if(m.canteen.length){
-    body+='<div class="bill" style="margin-top:12px"><strong>Canteen</strong>'+
-      m.canteen.map(function(c){return '<div class="line"><span>'+esc(c.name)+' × '+c.qty+'</span><span>'+rs(c.price*c.qty)+'</span></div>';}).join("")+
-      '<div class="line total"><span>Canteen total</span><span>'+rs(canteenTotal)+'</span></div></div>';
+    /* Per-player canteen: each player's items and total on his own lines. */
+    body+='<div class="bill" style="margin-top:12px"><strong>\u2615 Canteen \u2014 player-wise</strong>'+
+      canteenOrdererIds(m).map(function(pid){
+        return '<div class="line" style="margin-top:6px"><span><strong>'+esc(playerName(pid))+
+          '</strong> \u2014 '+esc(canteenItemsText(canteenLinesFor(m,pid)))+
+          '</span><span>'+rs(canteenTotalFor(m,pid))+'</span></div>';
+      }).join("")+
+      (canteenLinesFor(m,null).length
+        ?'<div class="line" style="margin-top:6px"><span><strong>Table canteen</strong> '+
+          '<span class="muted small">(old order, no player)</span> \u2014 '+
+          esc(canteenItemsText(canteenLinesFor(m,null)))+'</span><span>'+
+          rs(canteenTotalFor(m,null))+'</span></div>':"")+
+      '<div class="line total"><span>Canteen total on this table</span><span>'+rs(canteenTotal)+'</span></div></div>';
   }
   body+='<div class="btnrow">'+
     (isFrameMatch(m)&&m.log.length?'<button class="btn" data-action="undo-frame" data-id="'+m.id+'">↩ Undo last frame</button>':"")+
     (isMultiCentury(m)&&(m.centuryLog||[]).length?'<button class="btn" data-action="century-undo" data-id="'+m.id+'">↩ Undo last break</button>':"")+
-    '<button class="btn" data-action="add-canteen" data-id="'+m.id+'">☕ Add canteen items</button></div>'+
+    '<button class="btn canteen" data-action="add-canteen" data-id="'+m.id+'">☕ Canteen Order</button></div>'+
     '<div class="btnrow"><button class="btn" data-action="change-table" data-id="'+m.id+'">Change table</button>'+
     '<button class="btn danger" data-action="cancel-match" data-id="'+m.id+'">Cancel match</button></div>'+
     '<div class="btnrow sheet-foot"><button class="btn gold block" data-action="checkout" data-id="'+m.id+'">💵 Checkout / Make bill'+
@@ -1635,29 +1707,104 @@ function centuryResume(id){
   save(); render(); reopenMatchKeepScroll(id);
   toast("Match resumed \u2014 timer running again");
 }
+/* Canteen Order, player-wise, two popups:
+   1) "Who is ordering?" — every player in this match, with his canteen
+      total so far.  2) That player's canteen items, charged to him
+      personally at checkout. Back from items returns to the player list;
+      back again steps to the previous screen (the table, or the score
+      screen if opened from there). Done closes to the table. */
+function canteenPlayerContext(m,pid){
+  if(isMultiCentury(m)){
+    var cp=centuryEntry(m,pid);
+    if(!cp) return "";
+    return cp.status==="winner"?"Winner "+cp.finishOrder+" \u00b7 "+cp.score+" / "+m.target
+      :cp.status==="loser"?"Loser \u00b7 "+cp.score+" / "+m.target
+      :"Playing \u00b7 "+cp.score+" / "+m.target;
+  }
+  var team=(m.teamA||[]).indexOf(pid)>=0?m.teamA
+    :(m.teamB||[]).indexOf(pid)>=0?m.teamB:null;
+  if(!team) return "";
+  var partners=team.filter(function(x){return x!==pid;});
+  return (partners.length?"With "+teamNames(partners):"")+
+    (m.type==="century"?"":(partners.length?" \u00b7 ":"")+"Score "+m.scoreA+" - "+m.scoreB);
+}
 function addCanteenForm(id){
   var m=matchById(id); if(!m) return;
-  var total=m.canteen.reduce(function(x,c){return x+c.price*c.qty;},0);
-  openSheet(sheetHead("Canteen Order", tableName(m.table)+" — "+matchPlayersText(m)+
-      " · items go on this table's bill; stock deducts when added")+
-    '<div style="margin-top:10px">'+S.settings.canteen.map(function(c,i){
-      var inMatch=m.canteen.filter(function(x){return x.name===c.name;})[0];
-      var out=c.stock!=null&&c.stock<=0;
-      return '<div class="listitem"><div style="flex:1;min-width:0"><strong>'+esc(c.name)+'</strong>'+
-        '<div class="small muted">'+rs(c.price)+'</div><div style="margin-top:4px">'+stockBadge(c)+'</div></div>'+
-        '<button class="qtybtn" data-action="canteen-qty" data-id="'+id+'" data-i="'+i+'" data-d="-1" aria-label="Remove one">−</button>'+
-        '<strong style="min-width:34px;text-align:center">'+(inMatch?inMatch.qty:0)+'</strong>'+
-        '<button class="qtybtn" data-action="canteen-qty" data-id="'+id+'" data-i="'+i+'" data-d="1" '+(out?"disabled":"")+' aria-label="Add one">＋</button></div>';
-    }).join("")+'</div>'+
-    (m.canteen.length?'<div class="bill" style="margin-top:12px">'+
-      m.canteen.map(function(c){return '<div class="line"><span>'+esc(c.name)+' × '+c.qty+'</span><span>'+rs(c.price*c.qty)+'</span></div>';}).join("")+
-      '<div class="line total"><span>Canteen total on this table</span><span>'+rs(total)+'</span></div></div>':"")+
-    '<label class="f" for="can-custom-name">Custom item (no stock tracking)</label><div class="cols2">'+
-    '<input type="text" id="can-custom-name" placeholder="Item name"><input type="number" id="can-custom-price" placeholder="Price (Rs)" inputmode="numeric"></div>'+
-    '<div class="btnrow"><button class="btn" data-action="can-custom-add" data-id="'+id+'">Add custom item</button>'+
-    '<button class="btn" data-action="open-match" data-id="'+id+'">Back to match</button>'+
-    '<button class="btn primary" data-action="close-sheet">Done</button></div>',
+  var legacy=canteenLinesFor(m,null), legacyTotal=canteenTotalFor(m,null);
+  var tableTotal=canteenTableTotal(m);
+  openSheet(sheetHead("Who is ordering?",
+      "Canteen Order \u00b7 "+tableName(m.table)+" \u00b7 "+matchLabel(m)+
+      " \u2014 tap the player, his items go on his own bill")+
+    matchPlayerIds(m).map(function(pid){
+      var lines=canteenLinesFor(m,pid), total=canteenTotalFor(m,pid);
+      var ctx=canteenPlayerContext(m,pid);
+      return '<button type="button" class="order-player" data-action="canteen-player" data-id="'+id+
+        '" data-player="'+pid+'" aria-label="Canteen order for '+esc(playerName(pid))+'">'+
+        '<span class="avatar" aria-hidden="true">'+esc(playerName(pid).charAt(0).toUpperCase())+'</span>'+
+        '<span class="op-main"><span class="op-name">'+esc(playerName(pid))+'</span>'+
+        '<span class="op-sub">'+(lines.length?esc(canteenItemsText(lines)):"")+
+        (ctx?(lines.length?" \u00b7 ":"")+esc(ctx):"")+'</span></span>'+
+        '<span class="op-total">'+(total>0?"Canteen<br>"+rs(total):'<span class="muted">No order yet</span>')+'</span>'+
+        '<span class="op-arrow" aria-hidden="true">\u203a</span></button>';
+    }).join("")+
+    (legacy.length?'<div class="notice" style="margin-top:14px"><strong>Table canteen '+
+      rs(legacyTotal)+'</strong> ('+esc(canteenItemsText(legacy))+') \u2014 old order with no '+
+      'player named. It will bill as before at checkout. New orders above are player-wise.</div>':"")+
+    (tableTotal>0?'<div class="bill" style="margin-top:12px"><div class="line total" style="border-top:0;margin-top:0;padding-top:0">'+
+      '<span>Canteen total on this table</span><span>'+rs(tableTotal)+'</span></div></div>':"")+
+    '<div class="btnrow sheet-foot"><button class="btn" data-action="close-sheet">Cancel</button>'+
+    (tableTotal>0?'<button class="btn primary" data-action="close-sheet">\u2713 Done</button>':"")+'</div>',
     "canteen:"+id,function(){ addCanteenForm(id); });
+}
+function canteenItemsForm(id,pid){
+  var m=matchById(id); if(!m) return;
+  if(matchPlayerIds(m).indexOf(pid)<0){ addCanteenForm(id); return; }
+  var myLines=canteenLinesFor(m,pid), myTotal=canteenTotalFor(m,pid);
+  openSheet(sheetHead("Canteen order \u2014 "+playerName(pid),
+      tableName(m.table)+" \u00b7 "+matchLabel(m)+
+      " \u00b7 items are charged to "+playerName(pid)+" personally; stock deducts when added")+
+    (S.settings.canteen.length
+      ?'<div style="margin-top:6px">'+S.settings.canteen.map(function(c,i){
+        var mine=m.canteen.filter(function(x){
+          return x.playerId===pid&&x.stockItem===c.name; })[0];
+        var out=c.stock!=null&&c.stock<=0;
+        return '<div class="listitem"><div style="flex:1;min-width:0"><strong>'+esc(c.name)+'</strong>'+
+          '<div class="small muted">'+rs(c.price)+' each</div><div style="margin-top:4px">'+stockBadge(c)+'</div></div>'+
+          '<button class="qtybtn" data-action="canteen-qty" data-id="'+id+'" data-player="'+pid+
+          '" data-i="'+i+'" data-d="-1" '+(mine?"":"disabled")+' aria-label="Remove one '+esc(c.name)+'">\u2212</button>'+
+          '<strong class="canteen-qty-num">'+(mine?mine.qty:0)+'</strong>'+
+          '<button class="qtybtn" data-action="canteen-qty" data-id="'+id+'" data-player="'+pid+
+          '" data-i="'+i+'" data-d="1" '+(out?"disabled":"")+' aria-label="Add one '+esc(c.name)+'">\uff0b</button></div>';
+      }).join("")+'</div>'
+      :'<p class="muted" style="margin-top:12px">No canteen items in Settings yet. '+
+        'Add items in Settings, or use a custom item below.</p>')+
+    (myLines.length?'<div class="bill" style="margin-top:12px"><strong>'+esc(playerName(pid))+
+      '\u2019s order</strong>'+
+      m.canteen.map(function(c,idx){
+        if(c.playerId!==pid) return "";
+        return '<div class="line"><span>'+esc(c.name)+' \u00d7 '+c.qty+
+          ' <span class="muted small">('+rs(c.price)+' each)</span></span>'+
+          '<span>'+rs(canteenLineAmount(c))+
+          ' <button class="btn sm danger" style="min-height:36px;margin-left:6px" '+
+          'data-action="canteen-remove" data-id="'+id+'" data-player="'+pid+
+          '" data-index="'+idx+'" aria-label="Remove '+esc(c.name)+' from '+
+          esc(playerName(pid))+' order">Remove</button></span></div>';
+      }).join("")+
+      '<div class="line total"><span>Canteen total \u2014 '+esc(playerName(pid))+
+      '</span><span>'+rs(myTotal)+'</span></div></div>'
+      :'<p class="muted small" style="margin-top:12px">No items yet for '+esc(playerName(pid))+
+        '. Tap \uff0b to add.</p>')+
+    '<label class="f" for="can-custom-name">Custom item for '+esc(playerName(pid))+
+    ' (no stock tracking)</label><div class="cols2">'+
+    '<input type="text" id="can-custom-name" placeholder="Item name">'+
+    '<input type="number" id="can-custom-price" placeholder="Price (Rs)" inputmode="numeric"></div>'+
+    '<div class="btnrow"><button class="btn" data-action="can-custom-add" data-id="'+id+
+    '" data-player="'+pid+'">Add custom item</button></div>'+
+    '<div class="btnrow sheet-foot"><button class="btn" data-action="canteen-back" data-id="'+id+
+    '">\u2190 Who is ordering?</button>'+
+    '<button class="btn primary" data-action="close-sheet">\u2713 Done'+
+    (myTotal>0?" \u00b7 "+rs(myTotal):"")+'</button></div>',
+    "canteen-items:"+id+":"+pid,function(){ canteenItemsForm(id,pid); });
 }
 function changeTableForm(id){
   var m=matchById(id), free=[];
@@ -1737,7 +1884,7 @@ function discountCharges(charges,discount){
   });
 }
 function computeCheckout(m,discount,payerSide){
-  var charges=[], canteenAmt=(m.canteen||[]).reduce(function(s,c){return s+c.price*c.qty;},0);
+  var charges=[], canteenAmt=canteenTableTotal(m);
   var frameAmt=0, centuryAmt=0, minutes=0, loserPlus=0, winnerMinus=0;
   var winnerIds=[], loserIds=[];
   var isDoubles=(m.teamA||[]).length>1||(m.teamB||[]).length>1;
@@ -1746,7 +1893,8 @@ function computeCheckout(m,discount,payerSide){
   var detailSummary=rateInfo&&rateInfo.mixed
     ?"Mixed balls ("+rateInfo.counts+") \u2014 average rate "+rs(effectiveRate)+"/frame":"";
   if(isMultiCentury(m)){
-    /* Last player is the loser and pays per minute. Winners pay nothing. */
+    /* Last player is the loser and pays per minute. Winners pay no
+       Century charge; their own canteen is charged to them below. */
     minutes=m.checkoutMinutes||centuryMinutes(m);
     var multiAmt=minutes*m.centuryRate;
     centuryAmt=m.loserId?multiAmt:0;
@@ -1846,14 +1994,34 @@ function computeCheckout(m,discount,payerSide){
   else if(m.type==="normal"||(m.custom&&m.custom.both)) extraPayers=[m.teamA[0]];
   else if(S.settings.billingRule==="split") extraPayers=[loserIds[0],winnerIds[0]];
   else extraPayers=[loserIds[0]];
-  /* Canteen stays on this table's bill exactly as before (first payer). */
-  if(canteenAmt>0) extraPayers.forEach(function(pid){
-    charges.push({playerId:pid,frames:0,amount:Math.round(canteenAmt/extraPayers.length),kind:"canteen",
-      note:"Canteen: "+m.canteen.map(function(c){return c.name+" ×"+c.qty;}).join(", ")});
+  extraPayers=extraPayers.filter(function(pid){return !!pid;});
+  if(!extraPayers.length&&matchPlayerIds(m).length) extraPayers=[matchPlayerIds(m)[0]];
+  /* Player-wise canteen: charged to the ordering player personally, on
+     his own checkout card — including a Century/Best-of winner whose
+     frame fee is zero or an advance. */
+  var ordererIds=canteenOrdererIds(m);
+  ordererIds.forEach(function(pid){
+    charges.push({playerId:pid,frames:0,amount:canteenTotalFor(m,pid),kind:"canteen",
+      items:canteenItemsText(canteenLinesFor(m,pid)),
+      note:"Canteen ("+playerName(pid)+"): "+canteenItemsText(canteenLinesFor(m,pid))});
   });
+  /* Legacy table canteen (old saved order, no player named) bills exactly
+     as before: first payer, or split where the old rule split. */
+  var legacyAmt=canteenTotalFor(m,null);
+  if(legacyAmt>0&&extraPayers.length){
+    var legacyBase=Math.floor(legacyAmt/extraPayers.length);
+    var legacyLeft=legacyAmt-legacyBase*extraPayers.length;
+    extraPayers.forEach(function(pid,i){
+      charges.push({playerId:pid,frames:0,
+        amount:legacyBase+(i<legacyLeft?1:0),kind:"canteen",
+        items:canteenItemsText(canteenLinesFor(m,null)),
+        note:"Canteen: "+canteenItemsText(canteenLinesFor(m,null))});
+    });
+  }
   if(discount>0){
-    if(m.type==="normal"||isDoubles||isMultiCentury(m)){
-      /* Shared across players' today's charges, counted once. */
+    if(m.type==="normal"||isDoubles||isMultiCentury(m)||ordererIds.length){
+      /* Shared across players' today's charges (frames + own canteen),
+         counted once, never more than a player owes today. */
       discountCharges(charges,discount).forEach(function(ch){ charges.push(ch); });
     }else extraPayers.forEach(function(pid){
       charges.push({playerId:pid,frames:0,amount:-Math.round(discount/extraPayers.length),kind:"discount",note:"Discount"});
@@ -1884,7 +2052,7 @@ function checkoutBreakdown(m,c){
     if(!map[ch.playerId]){
       var prev=balance(ch.playerId);
       map[ch.playerId]={playerId:ch.playerId,name:playerName(ch.playerId),
-        currentFrames:0,currentAmount:0,canteenAmount:0,discount:0,detail:"",
+        currentFrames:0,currentAmount:0,canteenAmount:0,canteenDetail:"",discount:0,detail:"",
         prevFrames:prev.frames,prevAmount:prev.amount};
       order.push(ch.playerId);
     }
@@ -1895,14 +2063,15 @@ function checkoutBreakdown(m,c){
     else{
       r.currentFrames+=Number(ch.frames)||0;
       r.currentAmount+=Number(ch.amount)||0;
-      if(ch.kind==="canteen") r.canteenAmount+=Number(ch.amount)||0;
+      if(ch.kind==="canteen"){ r.canteenAmount+=Number(ch.amount)||0;
+        if(ch.items) r.canteenDetail=r.canteenDetail?r.canteenDetail+", "+ch.items:ch.items; }
     }
   });
   (isMultiCentury(m)?[]:matchPlayerIds(m)).forEach(function(pid){
     if(!map[pid]){
       var prev=balance(pid);
       map[pid]={playerId:pid,name:playerName(pid),currentFrames:0,currentAmount:0,
-        canteenAmount:0,discount:0,detail:"",prevFrames:prev.frames,prevAmount:prev.amount};
+        canteenAmount:0,canteenDetail:"",discount:0,detail:"",prevFrames:prev.frames,prevAmount:prev.amount};
       order.push(pid);
     }
   });
@@ -1989,7 +2158,7 @@ function simplePlayerLines(r,ctx){
     lines.push({label:"Previous advance"+(r.prevFrames?" ("+frameWord(r.prevFrames)+")":""),amount:r.prevAmount});
   else if(r.prevFrames)
     lines.push({label:"Previous pending ("+frameWord(r.prevFrames)+")",amount:0});
-  if(r.canteenAmount>0) lines.push({label:"Canteen",amount:r.canteenAmount});
+  if(r.canteenAmount>0) lines.push({label:"Canteen"+(r.canteenDetail?" ("+r.canteenDetail+")":""),amount:r.canteenAmount});
   if(r.discount>0) lines.push({label:"Discount",amount:-r.discount});
   if(r.netAmount<0)
     lines.push({kind:"advance",label:"Payable by Club: "+rs(Math.abs(r.netAmount))+
@@ -2070,7 +2239,7 @@ function breakdownHTML(m,c,paidMap,method){
     var winNames=centuryWinners(m).map(function(cp){
       return playerName(cp.playerId)+" (Winner "+cp.finishOrder+", "+cp.score+" / "+m.target+")"; });
     if(winNames.length)
-      html+='<div class="small muted" style="margin-top:10px">🏆 Winner \u2014 no charge: '+
+      html+='<div class="small muted" style="margin-top:10px">🏆 Winner \u2014 no Century charge: '+
         esc(winNames.join(", "))+'</div>';
   }
   return html;
@@ -2119,7 +2288,7 @@ function checkoutForm(id){
       still.length+' player(s) are still playing and nobody is the loser yet. '+
       'Confirm who is the loser (he pays per minute), go back and add more scores, or cancel the match. '+
       'The bill is posted only once, at checkout.</p>'+
-      (cwins2.length?'<p class="small">🏆 Winner \u2014 no charge: '+
+      (cwins2.length?'<p class="small">🏆 Winner \u2014 no Century charge: '+
         esc(cwins2.map(function(cp){return playerName(cp.playerId)+" (Winner "+cp.finishOrder+")";}).join(", "))+'</p>':"")+
       '<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
       still.map(function(cp){
@@ -2190,18 +2359,19 @@ function checkoutForm(id){
     '<div class="chips" style="margin-top:9px"><button class="chipbtn" data-action="co-paid-full" data-id="'+id+'">Full payment</button>'+
     '<button class="chipbtn" data-action="co-paid-zero" data-id="'+id+'">Pay nothing now</button></div>'+
     '<div class="final-line" id="co-remaining"></div>'+
-    (m.type==="bo"?'<div class="btnrow">'+
-        c.loserIds.map(function(pid){
-          return '<button class="btn canteen" data-action="settle-player" data-id="'+pid+
-            '">🧾 Settle all for '+esc(playerName(pid))+'</button>'; }).join("")+'</div>'
-      :m.type==="normal"?'<div class="btnrow">'+
-        matchPlayerIds(m).map(function(pid){
-          return '<button class="btn canteen" data-action="settle-player" data-id="'+pid+
-            '">🧾 Settle all for '+esc(playerName(pid))+'</button>'; }).join("")+'</div>'
-      :isMultiCentury(m)&&c.loserIds.length?'<div class="btnrow">'+
-        c.loserIds.map(function(pid){
-          return '<button class="btn canteen" data-action="settle-player" data-id="'+pid+
-            '">🧾 Settle all for '+esc(playerName(pid))+'</button>'; }).join("")+'</div>':"")+
+    (function(){
+      /* Settle All buttons: the usual payers, plus anyone who ordered
+         canteen personally (e.g. a Century/Best-of winner). */
+      var settleIds=m.type==="normal"?matchPlayerIds(m)
+        :(m.type==="bo"||isMultiCentury(m))
+          ?c.loserIds.concat(canteenOrdererIds(m).filter(function(pid){
+              return c.loserIds.indexOf(pid)<0; }))
+          :[];
+      if(!settleIds.length) return "";
+      return '<div class="btnrow">'+settleIds.map(function(pid){
+        return '<button class="btn canteen" data-action="settle-player" data-id="'+pid+
+          '">🧾 Settle all for '+esc(playerName(pid))+'</button>'; }).join("")+'</div>';
+    })()+
     '<div class="btnrow sheet-foot"><button class="btn" data-action="open-match" data-id="'+id+'">Back \u2014 add / correct scores</button>'+
     '<button class="btn primary" data-action="co-save" data-id="'+id+'">\u2713 Save bill and free the table</button></div>',
     "checkout:"+id,function(){ checkoutForm(id); },
@@ -2320,7 +2490,7 @@ function saveCheckout(id){
   var breakdown=rows.map(function(r){
     return {playerId:r.playerId,name:r.name,
       currentFrames:r.currentFrames,currentAmount:r.currentAmount,
-      canteenAmount:r.canteenAmount,discount:r.discount,detail:r.detail||"",
+      canteenAmount:r.canteenAmount,canteenDetail:r.canteenDetail||"",discount:r.discount,detail:r.detail||"",
       prevFrames:r.prevFrames,prevAmount:r.prevAmount,
       combinedAmount:r.combinedAmount,netFrames:r.netFrames,netAmount:r.netAmount,
       paidAlloc:a.alloc[r.playerId]||0,
@@ -2338,7 +2508,7 @@ function saveCheckout(id){
     loserNames:teamNames(c.loserIds),winnerNames:c.winnerIds.length?teamNames(c.winnerIds):"",
     loserPlus:c.loserPlus,winnerMinus:c.winnerMinus,rate:c.effectiveRate||currentRate(m),
     ballCounts:c.ballCounts||"",frameDetail:c.detail||"",centuryRate:m.centuryRate,
-    frameAmt:c.frameAmt,centuryAmt:c.centuryAmt,canteen:m.canteen.slice(),canteenAmt:c.canteenAmt,
+    frameAmt:c.frameAmt,centuryAmt:c.centuryAmt,canteen:canteenBillCopy(m),canteenAmt:c.canteenAmt,
     discount:x.discount,total:c.total,paid:paid,method:paid>0?method:null,
     payableTotal:positiveNet,remainingAfter:remaining,breakdown:breakdown,
     payerName:payer?payer.name:"",payerPhone:payer?payer.phone||"":"",
@@ -2391,7 +2561,7 @@ function billText(b){
       b.remainingAfter!=null?b.remainingAfter:Math.max(0,(b.payableTotal||0)-b.paid),
       ctx,b.method));
     if(b.centuryWinners&&b.centuryWinners.length)
-      lines.push("Winner \u2014 no charge: "+b.centuryWinners.join(", "));
+      lines.push("Winner \u2014 no Century charge: "+b.centuryWinners.join(", "));
   }else{
     if(b.centuryAmt) lines.push("Today's time: "+rs(b.centuryAmt));
     else lines.push(b.loserNames+" lost \u2014 "+frameWord(b.loserPlus),
@@ -2426,7 +2596,7 @@ function receiptHTML(b){
       h+=linesReceipt(simplePlayerLines(r,ctx));
     });
     if(b.centuryWinners&&b.centuryWinners.length)
-      h+='<div class="dash"></div><div>Winner \u2014 no charge: '+esc(b.centuryWinners.join(", "))+'</div>';
+      h+='<div class="dash"></div><div>Winner \u2014 no Century charge: '+esc(b.centuryWinners.join(", "))+'</div>';
     /* Paid now + Remaining are inside each player card above. */
   }else{
     if(b.centuryAmt) h+='<div class="line"><span>Today\'s time ('+b.minutes+' min)</span><span>'+rs(b.centuryAmt)+'</span></div>';
@@ -2476,7 +2646,10 @@ function settlementData(pid){
      (or canteen) can be settled; settling closes it and posts both players'
      lost frames once, the other player's balance stays in his account. */
   function settleable(m){
-    if(isMultiCentury(m)) return m.status==="finished"&&m.loserId===pid;
+    /* Century loser settles the time charge; a winner who ordered canteen
+       can settle his own canteen too (closing the finished match once). */
+    if(isMultiCentury(m)) return m.status==="finished"&&
+      (m.loserId===pid||canteenTotalFor(m,pid)>0);
     return m.status==="finished"||
       (m.type==="normal"&&(m.scoreA+m.scoreB>0||m.canteen.length>0));
   }
@@ -2495,18 +2668,21 @@ function settlementData(pid){
       frameAmt:mine.filter(function(ch){return ch.kind!=="canteen";})
         .reduce(function(x,ch){return x+ch.amount;},0)};
   });
-  var detailParts=[];
+  var detailParts=[], canteenParts=[];
   items.forEach(function(i){
     i.c.charges.forEach(function(ch){
       if(ch.playerId===pid&&ch.detail&&detailParts.indexOf(ch.detail)<0)
         detailParts.push(ch.detail);
+      if(ch.playerId===pid&&ch.kind==="canteen"&&ch.items)
+        canteenParts.push(ch.items);
     });
   });
   var matchShare=items.reduce(function(x,i){return x+i.share;},0);
   var canteenShare=items.reduce(function(x,i){return x+i.canteen;},0);
   var matchFrames=items.reduce(function(x,i){return x+i.frames;},0);
   return {prev:prev,items:items,playing:playing,matchShare:matchShare,detail:detailParts.join(" \u00b7 "),
-    canteenShare:canteenShare,matchFrames:Math.round(matchFrames*100)/100,
+    canteenShare:canteenShare,canteenDetail:canteenParts.join(", "),
+    matchFrames:Math.round(matchFrames*100)/100,
     totalBefore:prev.amount+matchShare};
 }
 function simpleSettlementLines(pid,d,discount,paid,method){
@@ -2542,7 +2718,7 @@ function simpleSettlementLines(pid,d,discount,paid,method){
     lines.push({label:"Previous advance"+(d.prev.frames?" ("+frameWord(d.prev.frames)+")":""),amount:d.prev.amount});
   else if(d.prev.frames)
     lines.push({label:"Previous pending ("+frameWord(d.prev.frames)+")",amount:0});
-  if(d.canteenShare>0) lines.push({label:"Canteen",amount:d.canteenShare});
+  if(d.canteenShare>0) lines.push({label:"Canteen"+(d.canteenDetail?" ("+d.canteenDetail+")":""),amount:d.canteenShare});
   if(discount>0) lines.push({label:"Discount",amount:-discount});
   if(signedNet<0)
     lines.push({kind:"advance",label:"Payable by Club: "+rs(Math.abs(signedNet))+
@@ -2634,7 +2810,7 @@ function saveSettlement(pid){
     var breakdown=rows0.map(function(r){
       return {playerId:r.playerId,name:r.name,
         currentFrames:r.currentFrames,currentAmount:r.currentAmount,
-        canteenAmount:r.canteenAmount,discount:r.discount,detail:r.detail||"",
+        canteenAmount:r.canteenAmount,canteenDetail:r.canteenDetail||"",discount:r.discount,detail:r.detail||"",
         prevFrames:0,prevAmount:0,
         combinedAmount:r.currentAmount,netFrames:r.currentFrames,
         netAmount:r.currentAmount-r.discount,
@@ -2649,7 +2825,7 @@ function saveSettlement(pid){
       loserNames:teamNames(i.c.loserIds),winnerNames:i.c.winnerIds.length?teamNames(i.c.winnerIds):"",
       loserPlus:i.c.loserPlus,winnerMinus:i.c.winnerMinus,rate:i.c.effectiveRate||currentRate(i.m),
       ballCounts:i.c.ballCounts||"",frameDetail:i.c.detail||"",centuryRate:i.m.centuryRate,
-      frameAmt:i.c.frameAmt,centuryAmt:i.c.centuryAmt,canteen:i.m.canteen.slice(),canteenAmt:i.c.canteenAmt,
+      frameAmt:i.c.frameAmt,centuryAmt:i.c.centuryAmt,canteen:canteenBillCopy(i.m),canteenAmt:i.c.canteenAmt,
       discount:0,total:i.c.total,paid:billPaid,method:billPaid>0?method:null,
       payableTotal:payableTotal,remainingAfter:payableTotal-billPaid,breakdown:breakdown,
       payerName:p.name,payerPhone:p.phone||"",payerBalanceAfter:null,settlement:true},
@@ -2964,6 +3140,8 @@ function exportReportsCSV(){
       return r.name+": "+(r.currentFrames>0?"lost "+fmtFrames(r.currentFrames)+" frames"
         :r.currentFrames<0?"won, "+fmtFrames(Math.abs(r.currentFrames))+" deducted":"no frames")+
         ", today Rs "+(r.currentAmount-r.discount)+
+        (r.canteenAmount?", canteen Rs "+r.canteenAmount+
+          (r.canteenDetail?" ("+r.canteenDetail+")":""):"")+
         (r.prevAmount?", previous Rs "+r.prevAmount:"")+
         ", total Rs "+r.netAmount+", paid Rs "+(r.paidAlloc||0)+
         ", remaining Rs "+Math.max(0,r.netAmount-(r.paidAlloc||0));
@@ -3054,7 +3232,10 @@ function viewSettings(){
     '<div class="rule"><div class="rname">Century</div>'+
     '<div class="rdesc">Last player pays per minute.</div></div>'+
     '<div class="rule"><div class="rname">Doubles / Team</div>'+
-    '<div class="rdesc">Each player pays full frame fee. No split.</div></div></div>'+
+    '<div class="rdesc">Each player pays full frame fee. No split.</div></div>'+
+    '<div class="rule"><div class="rname">Canteen Order</div>'+
+    '<div class="rdesc">Tap Canteen Order, choose who is ordering, then add his items. '+
+    'Canteen is charged to that player personally on his own checkout card.</div></div></div>'+
     '<label class="f" for="set-bestof-mode">Best-of loser frames</label><select id="set-bestof-mode">'+
     '<option value="fixed"'+(st.bestOfMode==="fixed"?" selected":"")+'>Fixed (Bo3 +2, Bo5 +3, Bo7 +4) — whatever the score</option>'+
     '<option value="actual"'+(st.bestOfMode==="actual"?" selected":"")+'>Actual frames lost</option></select>'+
@@ -3075,7 +3256,7 @@ function viewSettings(){
     '<div><label class="f" for="set-offpeak-to">To (time)</label><input type="time" id="set-offpeak-to" value="'+esc(st.offPeak.to)+'"></div>'+
     '<div><label class="f" for="set-offpeak-pct">Discount %</label><input type="number" id="set-offpeak-pct" min="0" max="90" value="'+st.offPeak.percent+'"></div></div></div>';
   html+='<div class="card" style="margin-top:14px"><h3>Canteen items and stock</h3>'+
-    '<p class="small muted">Stock deducts automatically when an item is added to a table bill, and comes back if the item is removed or the match is cancelled. Leave stock empty for unlimited (not tracked).</p>'+
+    '<p class="small muted">Tap Canteen Order on a table, choose who is ordering, then add his items \u2014 they are charged to that player personally at checkout. Stock deducts automatically when an item is added, and comes back if the item is removed or the match is cancelled. Leave stock empty for unlimited (not tracked).</p>'+
     '<div class="canteen-setrow small muted" style="font-weight:700"><span>Item</span><span>Price (Rs)</span><span>Stock qty</span><span></span></div>'+
     '<div id="set-canteen">'+
     st.canteen.map(function(c,i){
@@ -3277,15 +3458,25 @@ document.addEventListener("click",function(ev){
   }
   else if(a==="undo-frame") undoFrame(id);
   else if(a==="add-canteen") addCanteenForm(id);
+  else if(a==="canteen-player") canteenItemsForm(id,el.getAttribute("data-player"));
+  else if(a==="canteen-back"){
+    /* Back from items to the player list (same as the back button). */
+    if(navTop().sheetKey&&navTop().sheetKey.indexOf("canteen-items:")===0) goBackInternal();
+    else addCanteenForm(id);
+  }
   else if(a==="canteen-qty"){
     var mm=matchById(id), item=S.settings.canteen[Number(el.getAttribute("data-i"))];
+    var pidQ=el.getAttribute("data-player");
+    if(!mm||!item||matchPlayerIds(mm).indexOf(pidQ)<0) return;
     var d=Number(el.getAttribute("data-d"));
-    var ex=mm.canteen.filter(function(x){return x.name===item.name;})[0];
+    var ex=mm.canteen.filter(function(x){
+      return x.playerId===pidQ&&x.stockItem===item.name; })[0];
     if(d>0){
       if(item.stock!=null&&item.stock<=0){ toast(item.name+" is out of stock"); return; }
       if(item.stock!=null) item.stock--;
       if(ex) ex.qty++;
-      else mm.canteen.push({name:item.name,price:item.price,qty:1,stockItem:item.name});
+      else mm.canteen.push({name:item.name,price:item.price,qty:1,
+        stockItem:item.name,playerId:pidQ});
       if(item.stock!=null&&item.stock<=(Number(S.settings.lowStockThreshold)||5))
         toast(item.name+": low stock, "+item.stock+" left");
     }else if(ex){
@@ -3293,12 +3484,32 @@ document.addEventListener("click",function(ev){
       if(item.stock!=null) item.stock++;
       if(ex.qty<=0) mm.canteen=mm.canteen.filter(function(x){return x!==ex;});
     }
-    save(); render(); addCanteenForm(id);
+    save(); render(); canteenItemsForm(id,pidQ);
+  }
+  else if(a==="canteen-remove"){
+    var mr=matchById(id), pidR=el.getAttribute("data-player");
+    var idxR=Number(el.getAttribute("data-index"));
+    var lineR=mr&&mr.canteen[idxR];
+    if(!mr||!lineR||lineR.playerId!==pidR) return;
+    restoreCanteenStock([lineR]); /* full quantity back into stock */
+    mr.canteen.splice(idxR,1);
+    save(); render(); canteenItemsForm(id,pidR);
+    toast(lineR.name+" removed from "+playerName(pidR)+"'s order");
   }
   else if(a==="can-custom-add"){
-    var m2=matchById(id), nm=val("can-custom-name"), pr=numVal("can-custom-price");
+    var m2=matchById(id), pidC=el.getAttribute("data-player");
+    var nm=val("can-custom-name"), pr=numVal("can-custom-price");
+    if(!m2||matchPlayerIds(m2).indexOf(pidC)<0) return;
     if(!nm||pr<=0){ toast("Enter the item name and price"); return; }
-    m2.canteen.push({name:nm,price:pr,qty:1}); save(); addCanteenForm(id);
+    var exC=m2.canteen.filter(function(x){
+      return x.playerId===pidC&&!x.stockItem&&x.name===nm&&x.price===pr; })[0];
+    if(exC) exC.qty++;
+    else m2.canteen.push({name:nm,price:pr,qty:1,playerId:pidC});
+    save(); render(); canteenItemsForm(id,pidC);
+    var cn=document.getElementById("can-custom-name"),
+        cp2=document.getElementById("can-custom-price");
+    if(cn) cn.value=""; if(cp2) cp2.value="";
+    toast(nm+" added for "+playerName(pidC));
   }
   else if(a==="change-table") changeTableForm(id);
   else if(a==="do-change-table"){
@@ -3643,7 +3854,8 @@ setInterval(function(){
   console.assert(by8.__a1.amount===100&&by8.__a2.amount===100&&!by8.__b1&&c8.centuryAmt===200,
     "Doubles Century full-fee check failed",c8);
   /* Multi-player Century: 4 players, target 100, three winners, last player
-     loser pays 37 min x Rs 10 = Rs 370; winners pay nothing; canteen on loser. */
+     loser pays 37 min x Rs 10 = Rs 370; winners pay no Century charge;
+     legacy table canteen (no player) bills to the loser as before. */
   var probe9={type:"century",table:0,doubles:false,teamA:["__c1","__c2","__c3","__c4"],teamB:[],
     scoreA:0,scoreB:0,start:Date.now()-37*60000,finishedAt:Date.now(),checkoutMinutes:37,
     centuryRate:10,target:100,loserId:"__c4",status:"finished",custom:null,log:[],
@@ -3658,6 +3870,55 @@ setInterval(function(){
   console.assert(c9.centuryAmt===370&&by9.__c4===420&&!by9.__c1&&!by9.__c2&&!by9.__c3&&
     c9.winnerIds.length===3&&c9.loserIds[0]==="__c4"&&c9.minutes===37,
     "Multi-player Century loser-pays check failed",c9);
+  /* Player-wise canteen, Normal: Hassan lost 1 frame (Rs 150) + Tea x2
+     (Rs 100) = Rs 250; Tanveer lost 2 frames (Rs 300) + Cold Drink x1
+     (Rs 80) = Rs 380. Each pays only his own canteen. */
+  var probe10={type:"normal",table:0,teamA:["__h"],teamB:["__t"],scoreA:2,scoreB:1,
+    ball:15,rate:150,nextBall:15,nextRate:150,custom:null,
+    log:[{side:"A",ball:15,rate:150},{side:"A",ball:15,rate:150},{side:"B",ball:15,rate:150}],
+    canteen:[{name:"Tea",price:50,qty:2,stockItem:"Tea",playerId:"__h"},
+             {name:"Cold Drink",price:80,qty:1,stockItem:"Cold Drink",playerId:"__t"}]};
+  var c10=computeCheckout(probe10,0,"A"), by10={}, can10={};
+  c10.charges.forEach(function(ch){ by10[ch.playerId]=(by10[ch.playerId]||0)+ch.amount;
+    if(ch.kind==="canteen") can10[ch.playerId]=ch.amount; });
+  console.assert(by10.__h===250&&by10.__t===380&&can10.__h===100&&can10.__t===80&&
+    c10.canteenAmt===180,"Player-wise Normal canteen check failed",c10);
+  /* Player-wise canteen, Century: winner pays only his Tea Rs 50 (own
+     card), loser pays 10 min x Rs 10 + his Cold Drink Rs 80 = Rs 180. */
+  var probe11={type:"century",table:0,doubles:false,teamA:["__w","__l"],teamB:[],
+    scoreA:0,scoreB:0,start:Date.now()-10*60000,finishedAt:Date.now(),checkoutMinutes:10,
+    centuryRate:10,target:100,loserId:"__l",status:"finished",custom:null,log:[],
+    canteen:[{name:"Tea",price:50,qty:1,stockItem:"Tea",playerId:"__w"},
+             {name:"Cold Drink",price:80,qty:1,stockItem:"Cold Drink",playerId:"__l"}],
+    centuryPlayers:[
+      {playerId:"__w",score:102,status:"winner",finishOrder:1,breaks:[]},
+      {playerId:"__l",score:60,status:"loser",finishOrder:null,breaks:[]}]};
+  var c11=computeCheckout(probe11,0,"A"), by11={};
+  c11.charges.forEach(function(ch){ by11[ch.playerId]=(by11[ch.playerId]||0)+ch.amount; });
+  console.assert(by11.__w===50&&by11.__l===180&&c11.centuryAmt===100&&c11.canteenAmt===130,
+    "Player-wise Century canteen check failed",c11);
+  /* Player-wise canteen, Best of 3: winner -Rs 150 advance + his Tea
+     Rs 50 = -Rs 100 net; loser Rs 300 + his Biscuits Rs 30 = Rs 330. */
+  var probe12={type:"bo",n:3,table:0,teamA:["__a"],teamB:["__b"],scoreA:2,scoreB:1,
+    winnerSide:"A",status:"finished",ball:15,rate:150,nextBall:15,nextRate:150,
+    custom:null,log:[{side:"A",ball:15,rate:150},{side:"B",ball:15,rate:150},
+                      {side:"A",ball:15,rate:150}],
+    canteen:[{name:"Tea",price:50,qty:1,stockItem:"Tea",playerId:"__a"},
+             {name:"Biscuits / Snacks",price:30,qty:1,playerId:"__b"}]};
+  var c12=computeCheckout(probe12,0,"A"), by12={};
+  c12.charges.forEach(function(ch){ by12[ch.playerId]=(by12[ch.playerId]||0)+ch.amount; });
+  console.assert(by12.__a===-100&&by12.__b===330&&c12.canteenAmt===80,
+    "Player-wise Best-of canteen check failed",c12);
+  /* Legacy table canteen in Normal still bills to the first player only,
+     exactly as before, and is not double-counted. */
+  var probe13={type:"normal",table:0,teamA:["__a"],teamB:["__b"],scoreA:1,scoreB:0,
+    ball:15,rate:150,nextBall:15,nextRate:150,custom:null,
+    log:[{side:"A",ball:15,rate:150}],
+    canteen:[{name:"Tea",price:50,qty:1}]};
+  var c13=computeCheckout(probe13,0,"A"), by13={};
+  c13.charges.forEach(function(ch){ by13[ch.playerId]=(by13[ch.playerId]||0)+ch.amount; });
+  console.assert(by13.__a===50&&by13.__b===150&&c13.canteenAmt===50,
+    "Legacy table canteen check failed",c13);
 })();
 render();
 </script>
