@@ -157,6 +157,34 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--felt);outline-of
   background:var(--green-bg);border:1.5px solid var(--felt);border-radius:12px;padding:10px 12px}
 .nextframe .nf-label{font-weight:850;font-size:16px}
 .nextframe .chipbtn{min-height:42px;padding:7px 12px;font-size:14px}
+.century-grid{display:grid;grid-template-columns:1fr;gap:12px;margin-top:14px}
+@media(min-width:640px){.century-grid{grid-template-columns:1fr 1fr}}
+.century-card{border:2px solid var(--line);border-radius:16px;padding:14px;background:var(--surface2)}
+.century-card.winner{border-color:var(--felt);background:var(--green-bg)}
+.century-card.loser{border-color:var(--red);background:var(--red-bg)}
+.century-card .cname{font-size:18px;font-weight:850;overflow-wrap:anywhere}
+.century-card .cscore{font-size:34px;font-weight:900;line-height:1.15}
+.century-card .cscore small{font-size:17px;color:var(--muted);font-weight:750}
+button.century-card{width:100%;text-align:left;font:inherit;color:var(--ink);cursor:pointer}
+button.century-card:active{background:var(--green-bg)}
+.century-card .cbreaks{font-size:14px;color:var(--muted);font-weight:700;overflow-wrap:anywhere}
+.century-card .ctap{margin-top:10px;font-weight:850;color:var(--felt);font-size:15px}
+.break-now{text-align:center;margin-top:14px}
+.break-now .bnum{font-size:52px;font-weight:900;line-height:1.1}
+.break-now .bafter{font-size:19px;font-weight:850;margin-top:4px}
+.progress{height:12px;background:var(--surface);border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:8px 0 12px}
+.progress>span{display:block;height:100%;background:var(--felt);border-radius:999px}
+.century-card.winner .progress>span{background:var(--gold)}
+.pointbtns{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.pointbtn{min-height:50px;border-radius:12px;border:2px solid var(--felt);background:var(--surface);
+  font-size:17px;font-weight:850;color:var(--ink)}
+.pointbtn:active{background:var(--green-bg)}
+.pointbtn:disabled{opacity:.45;cursor:not-allowed}
+.b-winner{background:var(--green-bg);color:var(--felt)}
+.b-loser{background:var(--red-bg);color:var(--red)}
+.mini-player{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.mini-player:last-child{border-bottom:0}
+.mini-player .mn{min-width:0;overflow-wrap:anywhere;font-weight:700}
 table.led{width:100%;border-collapse:collapse;font-size:14px}
 table.led th,table.led td{padding:9px 7px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 table.led th{color:var(--muted);font-size:12.5px}
@@ -356,6 +384,21 @@ function normalizeState(st){
       return typeof e==="string"?{side:e,ball:m.firstBall,rate:m.firstRate}:e;
     });
     if(!Array.isArray(m.canteen)) m.canteen=[];
+    if(m.type==="century"&&Array.isArray(m.centuryPlayers)){
+      if(!(Number(m.target)>0)) m.target=100;
+      if(!Array.isArray(m.centuryLog)) m.centuryLog=[];
+      if(m.loserId===undefined) m.loserId=null;
+      if(m.finishedAt===undefined) m.finishedAt=null;
+      m.centuryPlayers.forEach(function(cp){
+        if(cp.score==null) cp.score=0;
+        if(!cp.status) cp.status="playing";
+        if(cp.finishOrder===undefined) cp.finishOrder=null;
+        /* Submitted breaks history; older matches scored by direct taps
+           have none recorded, so start empty and keep their total. */
+        if(!Array.isArray(cp.breaks)) cp.breaks=[];
+        cp.breaks=cp.breaks.map(function(x){return Number(x)||0;}).filter(function(x){return x>0;});
+      });
+    }
   });
   return st;
 }
@@ -374,6 +417,10 @@ var ui = { screen:"tables", playerId:null, search:"", settingsUnlocked:false, re
   reportPreset:"today", reportFrom:null, reportTo:null };
 var lastSettlementText="";
 var confirmCb = null;
+/* Current (not yet submitted) Century break being marked in the popup:
+   {matchId, playerId, taps:[7,7,10]}. In-memory only — Cancel, close or
+   the back button discards it; only Submit adds it to the player's total. */
+var centuryBreak = null;
 
 /* ---------- back navigation (mobile back button / browser back) ----------
    Internal stack of screens and sheets: Tables -> Score -> Checkout, so
@@ -460,7 +507,10 @@ function applyNavState(st){
 function goBackInternal(){
   if(navStack.length<=1) return false;
   snapshotCurrent();
-  navForward.push(navStack.pop());
+  var popped=navStack.pop();
+  /* Back from the Century break popup discards the unsubmitted break. */
+  if(popped.sheetKey&&popped.sheetKey.indexOf("century-break:")===0) centuryBreak=null;
+  navForward.push(popped);
   applyNavState(navTop());
   return true;
 }
@@ -535,7 +585,41 @@ function navReplace(screen,playerId){
 
 function playerById(id){ for(var i=0;i<S.players.length;i++) if(S.players[i].id===id) return S.players[i]; return null; }
 function playerName(id){ var p=playerById(id); return p?p.name:"(deleted)"; }
-function teamNames(ids){ return ids.map(playerName).join(" + "); }
+function teamNames(ids){ return (ids||[]).map(playerName).join(" + "); }
+/* Multi-player Century: m.centuryPlayers =
+   [{playerId,score,status,finishOrder,breaks:[submitted break totals]}].
+   Old Century matches (saved before this mode) have no centuryPlayers and
+   keep the old payer-choice billing. */
+function isMultiCentury(m){ return !!m&&m.type==="century"&&Array.isArray(m.centuryPlayers)&&m.centuryPlayers.length>0; }
+function matchPlayerIds(m){
+  if(isMultiCentury(m)) return m.centuryPlayers.map(function(cp){return cp.playerId;});
+  return (m.teamA||[]).concat(m.teamB||[]);
+}
+function matchPlayersText(m){
+  if(isMultiCentury(m)) return m.centuryPlayers.map(function(cp){return playerName(cp.playerId);}).join(", ");
+  return teamNames(m.teamA)+" vs "+teamNames(m.teamB);
+}
+function centuryEntry(m,pid){
+  if(!isMultiCentury(m)) return null;
+  for(var i=0;i<m.centuryPlayers.length;i++) if(m.centuryPlayers[i].playerId===pid) return m.centuryPlayers[i];
+  return null;
+}
+function centuryPlaying(m){ return isMultiCentury(m)?m.centuryPlayers.filter(function(cp){return cp.status==="playing";}):[]; }
+function centuryWinners(m){
+  return isMultiCentury(m)?m.centuryPlayers.filter(function(cp){return cp.status==="winner";})
+    .sort(function(a,b){return (a.finishOrder||0)-(b.finishOrder||0);}):[];
+}
+function centuryMinutes(m){
+  var end=m.finishedAt||Date.now();
+  return Math.max(1,Math.ceil((end-m.start)/60000));
+}
+function clockText(ms){
+  var sec=Math.max(0,Math.floor(ms/1000));
+  var h=Math.floor(sec/3600), mi=Math.floor(sec%3600/60), ss=sec%60;
+  function pad(x){return (x<10?"0":"")+x;}
+  return h>0?h+":"+pad(mi)+":"+pad(ss):pad(mi)+":"+pad(ss);
+}
+function centuryClockText(m){ return clockText((m.finishedAt||Date.now())-m.start); }
 function balance(playerId){
   var f=0,a=0;
   S.ledger.forEach(function(e){ if(e.playerId===playerId){ f+=Number(e.frames)||0; a+=Number(e.amount)||0; } });
@@ -543,7 +627,7 @@ function balance(playerId){
 }
 function activeMatchOnTable(t){ for(var i=0;i<S.matches.length;i++) if(S.matches[i].table===t) return S.matches[i]; return null; }
 function matchOfPlayer(pid){ for(var i=0;i<S.matches.length;i++){
-  var m=S.matches[i]; if(m.teamA.indexOf(pid)>=0||m.teamB.indexOf(pid)>=0) return m; } return null; }
+  var m=S.matches[i]; if(matchPlayerIds(m).indexOf(pid)>=0) return m; } return null; }
 function tableName(t){ return S.settings.tableNames[t] || ("Table "+(t+1)); }
 function currentStaff(){ return S.currentShift&&S.currentShift.staff?S.currentShift.staff:"Counter"; }
 function audit(action,details){
@@ -604,7 +688,7 @@ function bestOfFrames(n, winnerScore, loserScore){
   return {loserPlus:(n+1)/2, winnerMinus:(n-1)/2};
 }
 function matchLabel(m){
-  if(m.type==="century") return "Century / Time";
+  if(m.type==="century") return isMultiCentury(m)?"Century \u00b7 Target "+m.target:"Century / Time";
   if(m.type==="normal") return "Normal Frames";
   if(m.n===1) return "Single Frame";
   return "Best of "+m.n;
@@ -723,7 +807,15 @@ function balanceBadge(b){
 /* ---------- dashboard / live tables ---------- */
 function matchSoFar(m){
   if(m.type==="century"){
-    var mins=Math.max(1,Math.ceil((Date.now()-m.start)/60000));
+    var mins=centuryMinutes(m);
+    if(isMultiCentury(m)){
+      var still=centuryPlaying(m).map(function(cp){return playerName(cp.playerId);});
+      var wins=centuryWinners(m).map(function(cp){return playerName(cp.playerId);});
+      return (m.status==="finished"&&m.loserId
+        ?"Loser: "+playerName(m.loserId)+" pays "+rs(mins*m.centuryRate)+" ("+mins+" min)"
+        :"Still playing: "+(still.join(", ")||"\u2014")+" \u00b7 bill so far "+rs(mins*m.centuryRate)+" ("+mins+" min)")+
+        (wins.length?" \u00b7 Winners: "+wins.join(", "):"");
+    }
     return rs(mins*m.centuryRate)+" ("+mins+" min)";
   }
   if(m.type==="normal"){
@@ -753,14 +845,32 @@ function viewTables(){
     var m=activeMatchOnTable(t), closed=S.settings.tableClosed[t];
     if(m){
       var finished=m.status==="finished";
+      var centuryCard="";
+      if(isMultiCentury(m)){
+        centuryCard='<div class="small" style="margin-top:10px"><strong>Century \u00b7 '+m.centuryPlayers.length+
+          ' players \u00b7 Target '+m.target+' \u00b7 '+rs(m.centuryRate)+'/min</strong></div>'+
+          '<div style="margin-top:4px">'+m.centuryPlayers.map(function(cp){
+            var badge=cp.status==="winner"?'<span class="badge b-winner">Winner '+cp.finishOrder+'</span>'
+              :cp.status==="loser"?'<span class="badge b-loser">Loser</span>'
+              :'<span class="badge b-play">Playing</span>';
+            return '<div class="mini-player"><span class="mn">'+esc(playerName(cp.playerId))+'</span>'+
+              '<span>'+badge+' <strong>'+cp.score+' / '+m.target+'</strong></span></div>';
+          }).join("")+'</div>';
+      }
       html+='<div class="card table-card playing"><div class="row spread"><strong>'+esc(tableName(t))+'</strong>'+
-        '<span class="badge b-play">'+(finished?"Winning score reached — checkout pending":"Match in progress")+'</span></div>'+
-        '<div class="vs"><div class="side"><div class="name">'+esc(teamNames(m.teamA))+'</div>'+
+        '<span class="badge b-play">'+(finished
+          ?(isMultiCentury(m)?"Century finished \u2014 checkout pending":"Winning score reached — checkout pending")
+          :"Match in progress")+'</span></div>'+
+        (isMultiCentury(m)?centuryCard
+        :'<div class="vs"><div class="side"><div class="name">'+esc(teamNames(m.teamA))+'</div>'+
         '<div class="score">'+(m.type==="century"?"—":m.scoreA)+'</div></div>'+
         '<div class="mid">VS<br>'+esc(matchLabel(m))+(m.type==="century"?"":"<br>"+currentBall(m)+" Ball")+'</div>'+
         '<div class="side"><div class="name">'+esc(teamNames(m.teamB))+'</div>'+
-        '<div class="score">'+(m.type==="century"?"—":m.scoreB)+'</div></div></div>'+
-        '<div class="small muted">In: '+fmtTime(m.start)+' · <span data-elapsed="'+m.start+'">'+elapsedText(m.start)+'</span>'+
+        '<div class="score">'+(m.type==="century"?"—":m.scoreB)+'</div></div></div>')+
+        '<div class="small muted" style="margin-top:8px">In: '+fmtTime(m.start)+' · '+
+        (isMultiCentury(m)
+          ?'<span data-century-clock data-start="'+m.start+'" data-finished="'+(m.finishedAt||"")+'">'+centuryClockText(m)+'</span>'
+          :'<span data-elapsed="'+m.start+'">'+elapsedText(m.start)+'</span>')+
         (m.type==="century"?' · Rate: '+rs(m.centuryRate)+"/min":' · <strong>'+esc(nextFrameText(m))+'</strong>')+'</div>'+
         (isFrameMatch(m)?'<div class="small" style="margin-top:4px"><strong>Score: '+esc(teamNames(m.teamA))+' '+m.scoreA+' - '+m.scoreB+' '+esc(teamNames(m.teamB))+'</strong>'+
         (finished||m.type==="normal"?' · you can still add or correct scores until checkout':"")+'</div>':"")+
@@ -925,6 +1035,7 @@ function openSheet(html,key,reopen,opts){
    sheets back to the underlying screen, exactly as before. The mobile
    back button instead steps back one level via __fkBack above. */
 function closeSheet(){
+  centuryBreak=null; /* closing discards any unsubmitted Century break */
   document.getElementById("modal-root").innerHTML="";
   if(navApplying) return;
   var hadSheet=false;
@@ -1018,25 +1129,35 @@ function startMatchForm(table){
       "Add player", function(){ navTo("players",null); playerForm(null); });
     return;
   }
-  startSel={table:table,type:"bo",n:3,ball:15,doubles:false};
+  startSel={table:table,type:"bo",n:3,ball:15,doubles:false,centuryPlayers:[],target:100};
   renderStartForm();
 }
 function playerOptions(selected, exclude){
   return '<option value="">— Select player —</option>'+S.players.slice()
     .sort(function(a,b){return a.name.localeCompare(b.name);})
     .map(function(p){ var b=balance(p.id);
-      return '<option value="'+p.id+'"'+(p.id===selected?" selected":"")+(p.id===exclude?" disabled":"")+'>'+
+      return '<option value="'+p.id+'"'+(p.id===selected?" selected":"")+((Array.isArray(exclude)?exclude.indexOf(p.id)>=0:p.id===exclude)?" disabled":"")+'>'+
         esc(p.name)+(b.frames>0?" ("+fmtFrames(b.frames)+" frames due)":b.frames<0?" ("+fmtFrames(Math.abs(b.frames))+" advance)":"")+'</option>';
     }).join("");
 }
 function renderStartForm(keep){
   var s=startSel;
   var prev=keep?{a:val("sm-a"),b:val("sm-b"),a2:val("sm-a2"),b2:val("sm-b2")}:{a:"",b:"",a2:"",b2:""};
+  if(!Array.isArray(s.centuryPlayers)) s.centuryPlayers=[];
+  if(keep&&document.getElementById("sm-target")) s.target=numVal("sm-target")||100;
+  if(s.type==="century"&&s.centuryPlayers.length===0){
+    [prev.a,prev.b,prev.a2,prev.b2].forEach(function(pid){
+      if(pid&&s.centuryPlayers.indexOf(pid)<0) s.centuryPlayers.push(pid); });
+  }
   var rate=frameRateFor(s.table,s.ball,s.doubles);
   var types=[[1,"Single Frame"],[3,"Best of 3"],[5,"Best of 5"],[7,"Best of 7"],[9,"Best of 9"],[11,"Best of 11"]];
   var rule = s.type==="century"
-    ? "Century: charged by time at "+rs(S.settings.centuryRate)+"/min. No frames will be added to any account."+
-      (s.doubles?" In doubles, <strong>each player on the paying team pays the full time amount</strong> (no split).":"")
+    ? "Century rule: add <strong>2 or more players</strong> and set the <strong>decided score to complete</strong> (target). "+
+      "Each player has his own score card. <strong>Click a player's card</strong> to open it, mark the current break with "+
+      "<strong>+2 to +7 and +10</strong>, then press <strong>Submit</strong> to add that break to his previous total score. "+
+      "Whoever reaches the target on Submit is marked <strong>Winner</strong> and stops. "+
+      "The <strong>last player left is the Loser and pays per minute</strong>: minutes \u00d7 "+rs(S.settings.centuryRate)+
+      "/min. Winners pay nothing. No frames will be added to any account."
     : s.type==="normal"
     ? "Normal Frames rule: play <strong>any number of frames</strong>. At checkout <strong>each player pays for the frames he lost</strong>, "+
       "each lost frame at <strong>its own ball rate</strong>. The first frame is "+s.ball+" Ball ("+rs(rate)+"); after every frame a popup asks "+
@@ -1049,20 +1170,44 @@ function renderStartForm(keep){
           " frames</strong> (the same calculation whether the score is 2-0 or 2-1). The first frame is "+s.ball+" Ball ("+rs(rate)+
           "); after every frame a popup asks whether the next frame is 6, 10 or 15 Ball. If ball types are mixed, the fixed frames are valued at the <strong>average rate</strong> of the frames played."+
           (s.doubles?" In doubles, <strong>each losing-team player gets the full +"+fmtFrames(lp)+" frames and each winning-team player the full \u2212"+fmtFrames(wm)+" frames</strong> (no split).":""); })();
-  openSheet(sheetHead("Start match — "+tableName(s.table), offPeakActive()?"Off-peak / student rate is active":"")+
-    '<div class="chips" style="margin-top:12px">'+
+  var playersHTML;
+  if(s.type==="century"){
+    playersHTML='<label class="f">Century players ('+s.centuryPlayers.length+' selected \u2014 minimum 2, up to 10)</label>'+
+      (s.centuryPlayers.length
+        ?'<div class="bill" style="padding:6px 14px">'+s.centuryPlayers.map(function(pid,i){
+            return '<div class="mini-player"><span class="mn">'+(i+1)+'. '+esc(playerName(pid))+'</span>'+
+              '<button class="btn sm danger" data-action="sm-century-remove" data-id="'+pid+'">Remove</button></div>';
+          }).join("")+'</div>'
+        :'<p class="small muted">No player selected yet. Add players one by one below.</p>')+
+      '<label class="f" for="sm-century-add">Add a player</label>'+
+      '<div class="row" style="flex-wrap:nowrap"><select id="sm-century-add" style="flex:1;min-width:0">'+
+        playerOptions("",s.centuryPlayers)+'</select>'+
+      '<button class="btn primary" data-action="sm-century-add" style="flex:none">＋ Add</button></div>'+
+      '<div class="btnrow"><button class="btn sm" data-action="sm-add-player">＋ Add a new player here</button></div>'+
+      '<label class="f" for="sm-target">Decided score to complete (target)</label>'+
+      '<input type="number" id="sm-target" min="1" inputmode="numeric" value="'+(s.target||100)+'">'+
+      '<div class="chips" style="margin-top:9px">'+[50,100,150].map(function(t){
+        return '<button class="chipbtn'+(Number(s.target)===t?" sel":"")+'" data-action="sm-target-chip" data-v="'+t+'">'+t+'</button>';
+      }).join("")+'</div>'+
+      '<p class="small" style="margin:10px 0 0"><strong>Century rate: '+rs(S.settings.centuryRate)+'/min</strong> '+
+      '<span class="muted">(from Settings) \u00b7 timer starts when the match starts \u00b7 last player pays per minute.</span></p>';
+  }else{
+    playersHTML='<div class="chips" style="margin-top:12px">'+
     '<button class="chipbtn'+(!s.doubles?" sel":"")+'" data-action="sm-doubles" data-v="0">Singles (1 vs 1)</button>'+
     '<button class="chipbtn'+(s.doubles?" sel":"")+'" data-action="sm-doubles" data-v="1">Doubles (2 vs 2)</button></div>'+
     '<label class="f" for="sm-a">Player A'+(s.doubles?" (Team A)":"")+'</label><select id="sm-a">'+playerOptions(prev.a,prev.b)+'</select>'+
     (s.doubles?'<label class="f" for="sm-a2">Player A2 (partner)</label><select id="sm-a2">'+playerOptions(prev.a2,"")+'</select>':"")+
     '<label class="f" for="sm-b">Player B'+(s.doubles?" (Team B)":"")+'</label><select id="sm-b">'+playerOptions(prev.b,prev.a)+'</select>'+
     (s.doubles?'<label class="f" for="sm-b2">Player B2 (partner)</label><select id="sm-b2">'+playerOptions(prev.b2,"")+'</select>':"")+
-    '<div class="btnrow"><button class="btn sm" data-action="sm-add-player">＋ Add a new player here</button></div>'+
+    '<div class="btnrow"><button class="btn sm" data-action="sm-add-player">＋ Add a new player here</button></div>';
+  }
+  openSheet(sheetHead("Start match — "+tableName(s.table), offPeakActive()?"Off-peak / student rate is active":"")+
+    playersHTML+
     '<label class="f">Match type</label><div class="chips">'+
     '<button class="chipbtn'+(s.type==="normal"?" sel":"")+'" data-action="sm-normal">Normal Frames</button>'+
     types.map(function(t){return '<button class="chipbtn'+(s.type==="bo"&&s.n===t[0]?" sel":"")+'" data-action="sm-type" data-n="'+t[0]+'">'+t[1]+'</button>';}).join("")+
     '<button class="chipbtn'+(s.type==="century"?" sel":"")+'" data-action="sm-century">Century / Time</button></div>'+
-    '<p class="small muted" style="margin:8px 0 0">Normal Frames = any number of frames, each player pays frames he lost. Best-of = fixed loser/winner rule.</p>'+
+    '<p class="small muted" style="margin:8px 0 0">Normal Frames = any number of frames, each player pays frames he lost. Best-of = fixed loser/winner rule. Century = many players, first to the target are winners, last player pays per minute.</p>'+
     (s.type!=="century"?'<label class="f">First frame ball</label><div class="chips">'+
       [15,10,6].map(function(b){return '<button class="chipbtn'+(s.ball===b?" sel":"")+'" data-action="sm-ball" data-b="'+b+'">'+b+' ball · '+rs(frameRateFor(s.table,b,s.doubles))+'</button>';}).join("")+'</div>':"")+
     '<div class="notice" style="margin-top:16px">'+rule+'</div>'+
@@ -1075,6 +1220,29 @@ function doStartMatch(){
   var s=startSel, a=val("sm-a"), b=val("sm-b");
   var a2=s.doubles?val("sm-a2"):"", b2=s.doubles?val("sm-b2"):"";
   var err=document.getElementById("sm-err");
+  if(s.type==="century"){
+    var cids=(s.centuryPlayers||[]).slice();
+    var target=Math.floor(numVal("sm-target"));
+    if(cids.length<2){ err.textContent="Add at least 2 players for Century."; return; }
+    if(cids.length>10){ err.textContent="Maximum 10 players in one Century match."; return; }
+    if(!(target>=1)){ err.textContent="Enter the decided score to complete (target), for example 100."; return; }
+    var cbusy=cids.filter(function(id){ var mm=matchOfPlayer(id); return mm&&mm.status!=="finished"; });
+    if(cbusy.length){ err.textContent=playerName(cbusy[0])+" is already playing."; return; }
+    var cm={id:uid(),table:s.table,type:"century",n:0,ball:15,doubles:false,
+      teamA:cids.slice(),teamB:[],scoreA:0,scoreB:0,log:[],start:Date.now(),
+      canteen:[],status:"playing",winnerSide:null,custom:null,
+      target:target,loserId:null,finishedAt:null,checkoutMinutes:null,centuryLog:[],
+      centuryPlayers:cids.map(function(pid){
+        return {playerId:pid,score:0,status:"playing",finishOrder:null,breaks:[]}; })};
+    cm.rate=frameRateFor(s.table,15,false);
+    cm.nextBall=15; cm.nextRate=cm.rate; cm.firstBall=15; cm.firstRate=cm.rate;
+    cm.centuryRate=S.settings.centuryRate;
+    S.matches.push(cm); save(); closeSheet(); render();
+    toast("Century started on "+tableName(s.table)+": "+cids.length+" players, target "+target+
+      ", "+rs(cm.centuryRate)+"/min \u2014 last player pays");
+    openMatch(cm.id);
+    return;
+  }
   var ids=[a,b].concat(s.doubles?[a2,b2]:[]);
   if(ids.some(function(x){return !x;})){ err.textContent="Please select all players."; return; }
   if(new Set(ids).size!==ids.length){ err.textContent="The same player cannot be selected twice."; return; }
@@ -1111,10 +1279,56 @@ function openMatch(id){
   var finished=m.status==="finished";
   var canteenTotal=m.canteen.reduce(function(s,c){return s+c.price*c.qty;},0);
   var head=sheetHead(tableName(m.table)+" — "+matchLabel(m)+(isFrameMatch(m)?" · "+nextFrameText(m):""),
-    "In: "+fmtTime(m.start)+" · elapsed "+elapsedText(m.start)+" · "+
-    (m.type==="century"?"Rate "+rs(m.centuryRate)+"/min":nextFrameText(m)));
+    "In: "+fmtTime(m.start)+(isMultiCentury(m)?"":" · elapsed "+elapsedText(m.start))+" · "+
+    (m.type==="century"?"Rate "+rs(m.centuryRate)+"/min"+(isMultiCentury(m)?" · Target "+m.target:""):nextFrameText(m)));
   var body="";
-  if(m.type==="century"){
+  if(isMultiCentury(m)){
+    var cmins=centuryMinutes(m);
+    var cwins=centuryWinners(m);
+    var earlyFinished=finished&&centuryPlaying(m).length>0;
+    body='<div class="card" style="text-align:center;margin-top:14px">'+
+      '<div class="muted small">'+(finished?"Timer stopped \u00b7 match finished":"Match time \u00b7 bill if finished now")+'</div>'+
+      '<div class="big" style="font-size:36px"><span data-century-clock data-start="'+m.start+
+        '" data-finished="'+(m.finishedAt||"")+'">'+centuryClockText(m)+'</span></div>'+
+      '<div style="font-size:20px;font-weight:850"><span data-century-amount data-start="'+m.start+
+        '" data-finished="'+(m.finishedAt||"")+'" data-rate="'+m.centuryRate+'">'+rs(cmins*m.centuryRate)+'</span></div>'+
+      '<div class="muted small"><span data-century-minutes data-start="'+m.start+
+        '" data-finished="'+(m.finishedAt||"")+'">'+cmins+'</span> min \u00d7 '+rs(m.centuryRate)+'/min \u00b7 Target '+m.target+
+        ' \u00b7 '+m.centuryPlayers.length+' players</div>'+
+      (finished&&m.loserId
+        ?'<div style="margin-top:8px"><span class="badge b-loser">Loser: '+esc(playerName(m.loserId))+
+          ' pays '+rs(cmins*m.centuryRate)+'</span></div>'
+        :'<div class="small" style="margin-top:8px">Last player left pays per minute. Winners pay nothing.</div>')+
+      (cwins.length?'<div class="small" style="margin-top:6px"><strong>Winners:</strong> '+
+        cwins.map(function(cp){return esc(playerName(cp.playerId))+" (Winner "+cp.finishOrder+", "+cp.score+")";}).join(", ")+'</div>':"")+
+      '</div>'+
+      '<p class="muted small" style="margin:12px 0 0"><strong>Click a player\'s card</strong> to open it and mark his current break '+
+      'with +2 to +7 and +10, then press <strong>Submit</strong> to add the break to his previous total score. '+
+      'When a player reaches '+m.target+' on Submit, he is marked Winner and his card locks. '+
+      'Play goes on until one player is left \u2014 he is the Loser and pays per minute.</p>'+
+      '<div class="century-grid">'+m.centuryPlayers.map(function(cp){
+        var pct=Math.min(100,Math.round(cp.score/m.target*100));
+        var badge=cp.status==="winner"?'<span class="badge b-winner">🏆 Winner '+cp.finishOrder+'</span>'
+          :cp.status==="loser"?'<span class="badge b-loser">Loser \u2014 pays per minute</span>'
+          :'<span class="badge b-play">Playing</span>';
+        var locked=cp.status!=="playing"||finished;
+        var inner='<div class="row spread"><span class="cname">'+esc(playerName(cp.playerId))+'</span>'+badge+'</div>'+
+          '<div class="cscore">'+cp.score+' <small>/ '+m.target+'</small></div>'+
+          '<div class="progress" aria-hidden="true"><span style="width:'+pct+'%"></span></div>'+
+          '<div class="cbreaks">'+esc(centuryBreaksText(cp))+'</div>'+
+          (locked
+            ?(cp.status==="winner"?'<div class="small muted" style="margin-top:8px">Target completed \u2014 card locked, no more scoring.</div>'
+              :cp.status==="loser"?'<div class="small muted" style="margin-top:8px">Last player left \u2014 card locked.</div>':"")
+            :'<div class="ctap">Tap card to mark break \u203a</div>');
+        return locked
+          ?'<div class="century-card '+cp.status+'">'+inner+'</div>'
+          :'<button type="button" class="century-card '+cp.status+'" data-action="century-open" data-id="'+m.id+
+            '" data-player="'+cp.playerId+'" aria-label="Open '+esc(playerName(cp.playerId))+
+            ' card to mark his current break">'+inner+'</button>';
+      }).join("")+'</div>'+
+      (earlyFinished?'<div class="btnrow"><button class="btn" data-action="century-resume" data-id="'+m.id+
+        '">Resume match (loser not decided yet)</button></div>':"");
+  }else if(m.type==="century"){
     var mins=Math.max(1,Math.ceil((Date.now()-m.start)/60000));
     body='<div class="card" style="text-align:center;margin-top:14px"><div class="muted small">Bill so far</div>'+
       '<div class="big" style="font-size:36px">'+rs(mins*m.centuryRate)+'</div>'+
@@ -1162,11 +1376,13 @@ function openMatch(id){
   }
   body+='<div class="btnrow">'+
     (isFrameMatch(m)&&m.log.length?'<button class="btn" data-action="undo-frame" data-id="'+m.id+'">↩ Undo last frame</button>':"")+
+    (isMultiCentury(m)&&(m.centuryLog||[]).length?'<button class="btn" data-action="century-undo" data-id="'+m.id+'">↩ Undo last break</button>':"")+
     '<button class="btn" data-action="add-canteen" data-id="'+m.id+'">☕ Add canteen items</button></div>'+
     '<div class="btnrow"><button class="btn" data-action="change-table" data-id="'+m.id+'">Change table</button>'+
     '<button class="btn danger" data-action="cancel-match" data-id="'+m.id+'">Cancel match</button></div>'+
     '<div class="btnrow sheet-foot"><button class="btn gold block" data-action="checkout" data-id="'+m.id+'">💵 Checkout / Make bill'+
-    (isFrameMatch(m)?" — final score "+m.scoreA+"-"+m.scoreB:"")+'</button></div>';
+    (isFrameMatch(m)?" — final score "+m.scoreA+"-"+m.scoreB
+      :isMultiCentury(m)&&m.status!=="finished"?" \u2014 confirm loser":"")+'</button></div>';
   openSheet(head+body,"match:"+id,function(){ openMatch(id); });
 }
 function updateMatchStatus(m){
@@ -1261,10 +1477,168 @@ function frameRemove(id,side){
   toast("Score corrected: "+teamNames(m.teamA)+" "+m.scoreA+" - "+m.scoreB+" "+teamNames(m.teamB)+
     " \u00b7 "+nextFrameText(m));
 }
+/* ---------- multi-player Century scoring ---------- */
+function reopenMatchKeepScroll(id){
+  var sheet=document.querySelector(".sheet");
+  var y=sheet?sheet.scrollTop:0;
+  openMatch(id);
+  var sheet2=document.querySelector(".sheet");
+  if(sheet2&&y) sheet2.scrollTop=y;
+}
+function centurySnapshot(m){
+  return {players:JSON.parse(JSON.stringify(m.centuryPlayers)),
+    status:m.status,loserId:m.loserId||null,finishedAt:m.finishedAt||null,
+    checkoutMinutes:m.checkoutMinutes||null};
+}
+function centuryBreaksText(cp){
+  var b=Array.isArray(cp.breaks)?cp.breaks:[];
+  if(b.length) return "Breaks: "+b.join(", ");
+  return cp.score>0?"Breaks: not recorded":"No breaks yet";
+}
+function centuryBreakTotal(){
+  return centuryBreak?centuryBreak.taps.reduce(function(s,x){return s+x;},0):0;
+}
+/* Clicking a player's card opens this popup. The number buttons mark the
+   CURRENT break only; nothing is added to the player's total until the
+   Submit button is pressed. Cancel / close / back discards the break. */
+function openCenturyBreak(id,pid){
+  var m=matchById(id); if(!m||!isMultiCentury(m)||m.status==="finished") return;
+  var cp=centuryEntry(m,pid); if(!cp||cp.status!=="playing") return;
+  if(!centuryBreak||centuryBreak.matchId!==id||centuryBreak.playerId!==pid)
+    centuryBreak={matchId:id,playerId:pid,taps:[]};
+  renderCenturyBreakPopup();
+}
+function renderCenturyBreakPopup(){
+  if(!centuryBreak) return;
+  var id=centuryBreak.matchId, pid=centuryBreak.playerId;
+  var m=matchById(id), cp=m?centuryEntry(m,pid):null;
+  if(!m||!cp||cp.status!=="playing"||m.status==="finished"){ centuryBreak=null; return; }
+  var cur=centuryBreakTotal(), after=cp.score+cur;
+  var name=playerName(pid);
+  openSheet(
+    '<div class="row"><div><h2>'+esc(name)+' \u2014 mark break</h2>'+
+    '<div class="muted small">'+esc(tableName(m.table))+' \u00b7 Century \u00b7 Target '+m.target+'</div></div>'+
+    '<button class="iconbtn close" data-action="century-break-cancel" aria-label="Close without submitting">\u2715</button></div>'+
+    '<div class="card break-now">'+
+      '<div class="muted small">Previous total score: <strong>'+cp.score+' / '+m.target+'</strong> \u00b7 '+
+        esc(centuryBreaksText(cp))+'</div>'+
+      '<div class="muted small" style="margin-top:10px">Current break</div>'+
+      '<div class="bnum">'+cur+'</div>'+
+      '<div class="small muted">'+(centuryBreak.taps.length
+        ?"Marked: "+centuryBreak.taps.map(function(x){return "+"+x;}).join(" ")
+        :"Tap +2 to +7 or +10 for each ball potted in this break.")+'</div>'+
+      '<div class="bafter">Total after submit: '+after+' / '+m.target+'</div>'+
+      (cur>0&&after>=m.target?'<div class="small" style="margin-top:4px"><strong>Target reached \u2014 Submit will mark '+
+        esc(name)+' as Winner.</strong></div>':"")+
+    '</div>'+
+    '<div class="pointbtns" style="margin-top:14px">'+[2,3,4,5,6,7,10].map(function(pts){
+      return '<button class="pointbtn" data-action="century-break-add" data-points="'+pts+
+        '" aria-label="Mark +'+pts+' in current break">+'+pts+'</button>';
+    }).join("")+'</div>'+
+    '<div class="btnrow">'+
+      '<button class="btn" data-action="century-break-undo-tap" '+(centuryBreak.taps.length?"":"disabled")+'>\u21a9 Undo last tap</button>'+
+      '<button class="btn" data-action="century-break-clear" '+(centuryBreak.taps.length?"":"disabled")+'>Clear</button></div>'+
+    '<div class="btnrow sheet-foot">'+
+      '<button class="btn" data-action="century-break-cancel">Cancel</button>'+
+      '<button class="btn primary" data-action="century-break-submit" '+(cur>0?"":"disabled")+'>\u2713 Submit break'+
+        (cur>0?" ("+cur+")":"")+'</button></div>',
+    "century-break:"+id+":"+pid,function(){ openCenturyBreak(id,pid); });
+}
+function centuryBreakTap(points){
+  if(!centuryBreak) return;
+  points=Number(points)||0;
+  if([2,3,4,5,6,7,10].indexOf(points)<0) return;
+  centuryBreak.taps.push(points);
+  renderCenturyBreakPopup();
+}
+function centuryBreakUndoTap(){
+  if(!centuryBreak||!centuryBreak.taps.length) return;
+  centuryBreak.taps.pop();
+  renderCenturyBreakPopup();
+}
+function centuryBreakClear(){
+  if(!centuryBreak) return;
+  centuryBreak.taps=[];
+  renderCenturyBreakPopup();
+}
+function centuryBreakCancel(){
+  if(!centuryBreak) return;
+  var id=centuryBreak.matchId;
+  centuryBreak=null; /* discard: total and breaks history stay unchanged */
+  openMatch(id);
+  toast("Break cancelled \u2014 score unchanged");
+}
+/* Submit: add the current break to the previous total, record the break
+   in the player's history, then run the winner/loser check. */
+function centurySubmitBreak(){
+  if(!centuryBreak) return;
+  var id=centuryBreak.matchId, pid=centuryBreak.playerId;
+  var points=centuryBreakTotal();
+  var m=matchById(id); if(!m||!isMultiCentury(m)||m.status==="finished") return;
+  var cp=centuryEntry(m,pid); if(!cp||cp.status!=="playing") return;
+  if(points<=0){ toast("Mark the break first, then press Submit"); return; }
+  centuryBreak=null;
+  if(!Array.isArray(m.centuryLog)) m.centuryLog=[];
+  if(!Array.isArray(cp.breaks)) cp.breaks=[];
+  m.centuryLog.push({playerId:pid,points:points,break:points,prev:centurySnapshot(m)});
+  cp.score+=points;
+  cp.breaks.push(points);
+  var msg=playerName(pid)+" break "+points+" submitted \u00b7 total "+cp.score+" / "+m.target;
+  if(cp.score>=m.target){
+    cp.status="winner";
+    cp.finishOrder=centuryWinners(m).length; /* includes this player now */
+    msg="🏆 "+playerName(pid)+" reached "+cp.score+" \u2014 Winner "+cp.finishOrder;
+    var left=centuryPlaying(m);
+    if(left.length===1){
+      left[0].status="loser";
+      m.loserId=left[0].playerId;
+      m.status="finished";
+      m.finishedAt=Date.now();
+      m.checkoutMinutes=centuryMinutes(m);
+      msg+=" \u00b7 "+playerName(m.loserId)+" is the last player \u2014 Loser, pays "+
+        m.checkoutMinutes+" min \u00d7 "+rs(m.centuryRate)+" = "+rs(m.checkoutMinutes*m.centuryRate);
+    }
+  }
+  save(); render(); reopenMatchKeepScroll(id); toast(msg);
+}
+function centuryUndo(id){
+  var m=matchById(id); if(!m||!isMultiCentury(m)) return;
+  if(!Array.isArray(m.centuryLog)||!m.centuryLog.length) return;
+  var last=m.centuryLog.pop();
+  var wasFinishedAt=m.finishedAt;
+  if(last.prev){
+    m.centuryPlayers=last.prev.players;
+    m.status=last.prev.status;
+    m.loserId=last.prev.loserId;
+    m.finishedAt=last.prev.finishedAt;
+    m.checkoutMinutes=last.prev.checkoutMinutes;
+  }else{
+    var cp=centuryEntry(m,last.playerId);
+    if(cp){ cp.score=Math.max(0,cp.score-(Number(last.points)||0));
+      if(Array.isArray(cp.breaks)&&cp.breaks.length&&
+         cp.breaks[cp.breaks.length-1]===(Number(last.break)||Number(last.points)||0)) cp.breaks.pop();
+      if(cp.status==="winner"){ cp.status="playing"; cp.finishOrder=null; } }
+    m.centuryPlayers.forEach(function(x){ if(x.status==="loser") x.status="playing"; });
+    m.status="playing"; m.loserId=null; m.finishedAt=null; m.checkoutMinutes=null;
+  }
+  m.centuryPlayers.forEach(function(x){ if(!Array.isArray(x.breaks)) x.breaks=[]; });
+  /* Reopening a finished match: do not charge the time spent finished. */
+  if(wasFinishedAt&&!m.finishedAt) m.start+=Math.max(0,Date.now()-wasFinishedAt);
+  save(); render(); reopenMatchKeepScroll(id);
+  toast("Undone: "+playerName(last.playerId)+" break "+(last.break||last.points)+" removed");
+}
+function centuryResume(id){
+  var m=matchById(id); if(!m||!isMultiCentury(m)) return;
+  m.centuryPlayers.forEach(function(cp){ if(cp.status==="loser") cp.status="playing"; });
+  if(m.finishedAt) m.start+=Math.max(0,Date.now()-m.finishedAt);
+  m.status="playing"; m.loserId=null; m.finishedAt=null; m.checkoutMinutes=null;
+  save(); render(); reopenMatchKeepScroll(id);
+  toast("Match resumed \u2014 timer running again");
+}
 function addCanteenForm(id){
   var m=matchById(id); if(!m) return;
   var total=m.canteen.reduce(function(x,c){return x+c.price*c.qty;},0);
-  openSheet(sheetHead("Canteen Order", tableName(m.table)+" — "+teamNames(m.teamA)+" vs "+teamNames(m.teamB)+
+  openSheet(sheetHead("Canteen Order", tableName(m.table)+" — "+matchPlayersText(m)+
       " · items go on this table's bill; stock deducts when added")+
     '<div style="margin-top:10px">'+S.settings.canteen.map(function(c,i){
       var inMatch=m.canteen.filter(function(x){return x.name===c.name;})[0];
@@ -1298,7 +1672,7 @@ function changeTableForm(id){
 }
 function cancelMatchForm(id){
   var m=matchById(id);
-  var played=m.type==="century"?Math.max(1,Math.ceil((Date.now()-m.start)/60000))+" min":(m.scoreA+m.scoreB)+" frames ("+m.scoreA+"-"+m.scoreB+")";
+  var played=m.type==="century"?centuryMinutes(m)+" min":(m.scoreA+m.scoreB)+" frames ("+m.scoreA+"-"+m.scoreB+")";
   openSheet(sheetHead("Cancel this match?", tableName(m.table)+" · "+matchLabel(m)+" · played: "+played)+
     '<p style="line-height:1.55">If you cancel, <strong>no frames will be added to any account</strong> and the table will become free.'+
     ' If you want to bill for the frames already played, choose the other option.</p>'+
@@ -1371,7 +1745,18 @@ function computeCheckout(m,discount,payerSide){
   var effectiveRate=rateInfo?rateInfo.averageRate:currentRate(m);
   var detailSummary=rateInfo&&rateInfo.mixed
     ?"Mixed balls ("+rateInfo.counts+") \u2014 average rate "+rs(effectiveRate)+"/frame":"";
-  if(m.type==="century"){
+  if(isMultiCentury(m)){
+    /* Last player is the loser and pays per minute. Winners pay nothing. */
+    minutes=m.checkoutMinutes||centuryMinutes(m);
+    var multiAmt=minutes*m.centuryRate;
+    centuryAmt=m.loserId?multiAmt:0;
+    winnerIds=centuryWinners(m).map(function(cp){return cp.playerId;});
+    loserIds=m.loserId?[m.loserId]:[];
+    if(m.loserId) charges.push({playerId:m.loserId,frames:0,amount:multiAmt,kind:"century",
+      detail:"Century: "+minutes+(minutes===1?" minute":" minutes")+" \u00d7 "+rs(m.centuryRate)+" = "+rs(multiAmt),
+      note:"Century loser \u2014 "+minutes+" min \u00d7 "+rs(m.centuryRate)+" = "+rs(multiAmt)+
+        " (target "+m.target+", "+m.centuryPlayers.length+" players) \u2014 "+tableName(m.table)});
+  }else if(m.type==="century"){
     minutes=m.checkoutMinutes||Math.max(1,Math.ceil((Date.now()-m.start)/60000));
     var centuryFull=minutes*m.centuryRate;
     /* Doubles: each player on the paying team pays the FULL time amount;
@@ -1467,7 +1852,7 @@ function computeCheckout(m,discount,payerSide){
       note:"Canteen: "+m.canteen.map(function(c){return c.name+" ×"+c.qty;}).join(", ")});
   });
   if(discount>0){
-    if(m.type==="normal"||isDoubles){
+    if(m.type==="normal"||isDoubles||isMultiCentury(m)){
       /* Shared across players' today's charges, counted once. */
       discountCharges(charges,discount).forEach(function(ch){ charges.push(ch); });
     }else extraPayers.forEach(function(pid){
@@ -1513,7 +1898,7 @@ function checkoutBreakdown(m,c){
       if(ch.kind==="canteen") r.canteenAmount+=Number(ch.amount)||0;
     }
   });
-  (m.teamA||[]).concat(m.teamB||[]).forEach(function(pid){
+  (isMultiCentury(m)?[]:matchPlayerIds(m)).forEach(function(pid){
     if(!map[pid]){
       var prev=balance(pid);
       map[pid]={playerId:pid,name:playerName(pid),currentFrames:0,currentAmount:0,
@@ -1589,11 +1974,15 @@ function simplePlayerLines(r,ctx){
   else if(r.currentFrames<0)
     head=r.name+" won \u2014 "+frameWord(r.currentFrames)+" deducted";
   else if(ctx.century&&frameAmt>0)
-    head=r.name+(ctx.minutes?" \u2014 "+ctx.minutes+" min":" \u2014 time charge");
+    head=ctx.loserId&&r.playerId===ctx.loserId?r.name+" \u2014 Loser"
+      :r.name+(ctx.minutes?" \u2014 "+ctx.minutes+" min":" \u2014 time charge");
   lines.push({kind:"head",label:head});
-  if(r.detail) lines.push({kind:"note",label:r.detail});
+  if(r.detail&&!(ctx.century&&ctx.loserId&&r.playerId===ctx.loserId))
+    lines.push({kind:"note",label:r.detail});
   if(frameAmt!==0||(!r.prevAmount&&!r.canteenAmount&&!r.discount))
-    lines.push({label:ctx.century?"Today's time":"Today's match",amount:frameAmt});
+    lines.push({label:ctx.century&&ctx.loserId&&r.playerId===ctx.loserId
+      ?"Century: "+ctx.minutes+(ctx.minutes===1?" minute":" minutes")+" \u00d7 "+rs(ctx.centuryRate||0)+" = "+rs(frameAmt)
+      :ctx.century?"Today's time":"Today's match",amount:frameAmt});
   if(r.prevAmount>0)
     lines.push({label:"Previous pending"+(r.prevFrames?" ("+frameWord(r.prevFrames)+")":""),amount:r.prevAmount});
   else if(r.prevAmount<0)
@@ -1672,10 +2061,19 @@ function breakdownHTML(m,c,paidMap,method){
   var rows=allRows.filter(rowInvolved);
   if(!rows.length) return '<div class="line total"><span>Settled \u2713 \u2014 nothing to pay</span><span></span></div>';
   var ctx={century:m.type==="century",normal:m.type==="normal",
-    both:!!(m.custom&&m.custom.both),minutes:c.minutes,showPaid:true,method:method};
-  return rows.map(function(r){
+    both:!!(m.custom&&m.custom.both),minutes:c.minutes,showPaid:true,method:method,
+    loserId:isMultiCentury(m)?m.loserId:null,centuryRate:m.centuryRate};
+  var html=rows.map(function(r){
     return '<div class="player-bill">'+linesHTML(simplePlayerLines(r,ctx))+'</div>';
   }).join("");
+  if(isMultiCentury(m)){
+    var winNames=centuryWinners(m).map(function(cp){
+      return playerName(cp.playerId)+" (Winner "+cp.finishOrder+", "+cp.score+" / "+m.target+")"; });
+    if(winNames.length)
+      html+='<div class="small muted" style="margin-top:10px">🏆 Winner \u2014 no charge: '+
+        esc(winNames.join(", "))+'</div>';
+  }
+  return html;
 }
 function breakdownTextLines(rows,paidApplied,remaining,ctx,method){
   var involved=rows.filter(rowInvolved), lines=[];
@@ -1710,6 +2108,30 @@ function readPaidInputs(){
 }
 function checkoutForm(id){
   var m=matchById(id); if(!m) return;
+  if(isMultiCentury(m) && !(m.status==="finished"&&m.loserId)){
+    var cmins2=centuryMinutes(m);
+    var still=centuryPlaying(m);
+    var cwins2=centuryWinners(m);
+    openSheet(sheetHead("Confirm the loser before checkout",
+        tableName(m.table)+" \u00b7 "+matchLabel(m)+" \u00b7 "+cmins2+" min \u00d7 "+
+        rs(m.centuryRate)+"/min = "+rs(cmins2*m.centuryRate))+
+      '<p style="line-height:1.55">The Century is <strong>not finished yet</strong> \u2014 '+
+      still.length+' player(s) are still playing and nobody is the loser yet. '+
+      'Confirm who is the loser (he pays per minute), go back and add more scores, or cancel the match. '+
+      'The bill is posted only once, at checkout.</p>'+
+      (cwins2.length?'<p class="small">🏆 Winner \u2014 no charge: '+
+        esc(cwins2.map(function(cp){return playerName(cp.playerId)+" (Winner "+cp.finishOrder+")";}).join(", "))+'</p>':"")+
+      '<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
+      still.map(function(cp){
+        return '<button class="btn primary" data-action="checkout-confirm-loser" data-id="'+id+
+          '" data-player="'+cp.playerId+'">\u2713 '+esc(playerName(cp.playerId))+
+          ' is the loser \u2014 pays '+rs(cmins2*m.centuryRate)+' ('+cp.score+' / '+m.target+')</button>';
+      }).join("")+
+      '<button class="btn" data-action="open-match" data-id="'+id+'">Back \u2014 add / correct scores</button>'+
+      '<button class="btn danger" data-action="cancel-no-charge" data-id="'+id+'">Cancel match \u2014 no charge</button>'+
+      '</div>',"checkout-confirm:"+id,function(){ checkoutForm(id); });
+    return;
+  }
   if(m.type==="bo" && m.status!=="finished"){
     var played=m.scoreA+m.scoreB;
     var need=Math.ceil(m.n/2);
@@ -1745,7 +2167,8 @@ function checkoutForm(id){
     return;
   }
   if(m.type==="century" && !m.checkoutMinutes)
-    m.checkoutMinutes=Math.max(1,Math.ceil((Date.now()-m.start)/60000));
+    m.checkoutMinutes=isMultiCentury(m)?centuryMinutes(m)
+      :Math.max(1,Math.ceil((Date.now()-m.start)/60000));
   save();
   var c=computeCheckout(m,0,"A");
   var rows=checkoutBreakdown(m,c);
@@ -1753,9 +2176,9 @@ function checkoutForm(id){
   rows.forEach(function(r){ if(r.netAmount>0) defaultPaidMap[r.playerId]=r.netAmount; });
     openSheet(sheetHead("Checkout \u2014 "+tableName(m.table),
       isFrameMatch(m) ? teamNames(m.teamA)+" "+m.scoreA+" \u2013 "+m.scoreB+" "+teamNames(m.teamB)+" \u00b7 "+matchLabel(m)
-        : teamNames(m.teamA)+" vs "+teamNames(m.teamB)+" \u00b7 "+c.minutes+" min \u00b7 Century")+
+        : matchPlayersText(m)+" \u00b7 "+c.minutes+" min \u00b7 "+matchLabel(m))+
     '<div class="bill" style="margin-top:14px" id="co-bill">'+breakdownHTML(m,c,defaultPaidMap)+'</div>'+
-    (m.type==="century"?'<label class="f" for="co-payer">Whose name should the bill go to?</label><select id="co-payer">'+
+    (m.type==="century"&&!isMultiCentury(m)?'<label class="f" for="co-payer">Whose name should the bill go to?</label><select id="co-payer">'+
       '<option value="A">'+esc(teamNames(m.teamA))+((m.teamA||[]).length>1?" — each player full fee":"")+'</option>'+
       '<option value="B">'+esc(teamNames(m.teamB))+((m.teamB||[]).length>1?" — each player full fee":"")+'</option>'+
       '<option value="split">'+(((m.teamA||[]).length>1||(m.teamB||[]).length>1)?"Both teams — each player full fee":"Both, half each")+'</option></select>':"")+
@@ -1772,7 +2195,11 @@ function checkoutForm(id){
           return '<button class="btn canteen" data-action="settle-player" data-id="'+pid+
             '">🧾 Settle all for '+esc(playerName(pid))+'</button>'; }).join("")+'</div>'
       :m.type==="normal"?'<div class="btnrow">'+
-        m.teamA.concat(m.teamB).map(function(pid){
+        matchPlayerIds(m).map(function(pid){
+          return '<button class="btn canteen" data-action="settle-player" data-id="'+pid+
+            '">🧾 Settle all for '+esc(playerName(pid))+'</button>'; }).join("")+'</div>'
+      :isMultiCentury(m)&&c.loserIds.length?'<div class="btnrow">'+
+        c.loserIds.map(function(pid){
           return '<button class="btn canteen" data-action="settle-player" data-id="'+pid+
             '">🧾 Settle all for '+esc(playerName(pid))+'</button>'; }).join("")+'</div>':"")+
     '<div class="btnrow sheet-foot"><button class="btn" data-action="open-match" data-id="'+id+'">Back \u2014 add / correct scores</button>'+
@@ -1904,9 +2331,10 @@ function saveCheckout(id){
   var waRow=breakdown.filter(function(r){
     var pp=playerById(r.playerId); return pp&&pp.phone&&rowInvolved(r); })[0];
   if(waRow){ payerId=waRow.playerId; payer=playerById(payerId); }
-  var bill={id:billId,ts:now,table:m.table,matchLabel:matchLabel(m),matchType:m.type,
+  var bill=Object.assign({id:billId,ts:now,table:m.table,matchLabel:matchLabel(m),matchType:m.type,
     score:isFrameMatch(m)?m.scoreA+"-"+m.scoreB:null,minutes:c.minutes||null,
-    teamA:teamNames(m.teamA),teamB:teamNames(m.teamB),
+    teamA:isMultiCentury(m)?matchPlayersText(m):teamNames(m.teamA),
+    teamB:isMultiCentury(m)?"":teamNames(m.teamB),
     loserNames:teamNames(c.loserIds),winnerNames:c.winnerIds.length?teamNames(c.winnerIds):"",
     loserPlus:c.loserPlus,winnerMinus:c.winnerMinus,rate:c.effectiveRate||currentRate(m),
     ballCounts:c.ballCounts||"",frameDetail:c.detail||"",centuryRate:m.centuryRate,
@@ -1914,10 +2342,10 @@ function saveCheckout(id){
     discount:x.discount,total:c.total,paid:paid,method:paid>0?method:null,
     payableTotal:positiveNet,remainingAfter:remaining,breakdown:breakdown,
     payerName:payer?payer.name:"",payerPhone:payer?payer.phone||"":"",
-    payerBalanceAfter:payer?balance(payerId):null};
+    payerBalanceAfter:payer?balance(payerId):null},centuryBillFields(m,c));
   S.bills.push(bill);
   S.matches=S.matches.filter(function(y){return y.id!==id;});
-  if(x.discount>0) audit("Discount given", rs(x.discount)+" discount on "+tableName(bill.table)+" bill ("+bill.teamA+" vs "+bill.teamB+")");
+  if(x.discount>0) audit("Discount given", rs(x.discount)+" discount on "+tableName(bill.table)+" bill ("+billPlayersText(bill)+")");
   audit("Settlement / checkout", tableName(bill.table)+" "+bill.matchLabel+
     (bill.score?" score "+bill.score:"")+" bill "+rs(bill.total)+
     ", payable (current + previous) "+rs(positiveNet)+
@@ -1940,15 +2368,30 @@ function saveCheckout(id){
       return rs(Math.abs(r.netAmount))+" ("+r.name+")";}).join(", ")+".":""));
   showBill(bill.id);
 }
+function billPlayersText(b){
+  return b.centuryPlayersText||((b.teamA||"")+" vs "+(b.teamB||""));
+}
+function centuryBillFields(m,c){
+  if(!isMultiCentury(m)) return {};
+  return {centuryLoserId:m.loserId||null,centuryTarget:m.target,
+    centuryPlayersText:matchPlayersText(m),
+    centuryScores:m.centuryPlayers.map(function(cp){
+      return {name:playerName(cp.playerId),score:cp.score,status:cp.status,
+        finishOrder:cp.finishOrder}; }),
+    centuryWinners:centuryWinners(m).map(function(cp){
+      return playerName(cp.playerId)+" (Winner "+cp.finishOrder+", "+cp.score+" / "+m.target+")"; })};
+}
 function billText(b){
   var lines=[S.settings.clubName,fmtDT(b.ts),tableName(b.table)+" \u00b7 "+b.matchLabel+(b.score?" \u00b7 Score "+b.score:"")+(b.minutes?" \u00b7 "+b.minutes+" min":""),
-    b.teamA+" vs "+b.teamB].concat(b.ballCounts?["Frames: "+b.ballCounts]:[])
+    billPlayersText(b)].concat(b.ballCounts?["Frames: "+b.ballCounts]:[])
     .concat(["------------------------------"]);
   if(b.breakdown&&b.breakdown.length){
-    var ctx={century:!!b.minutes&&!b.score,normal:b.matchType==="normal"||b.matchLabel==="Normal Frames",both:!b.winnerNames&&!b.minutes&&b.matchLabel!=="Normal Frames",minutes:b.minutes,showPaid:true,method:b.method};
+    var ctx={century:!!b.minutes&&!b.score,normal:b.matchType==="normal"||b.matchLabel==="Normal Frames",both:!b.winnerNames&&!b.minutes&&b.matchLabel!=="Normal Frames",minutes:b.minutes,showPaid:true,method:b.method,loserId:b.centuryLoserId||null,centuryRate:b.centuryRate};
     lines=lines.concat(breakdownTextLines(b.breakdown,b.paid,
       b.remainingAfter!=null?b.remainingAfter:Math.max(0,(b.payableTotal||0)-b.paid),
       ctx,b.method));
+    if(b.centuryWinners&&b.centuryWinners.length)
+      lines.push("Winner \u2014 no charge: "+b.centuryWinners.join(", "));
   }else{
     if(b.centuryAmt) lines.push("Today's time: "+rs(b.centuryAmt));
     else lines.push(b.loserNames+" lost \u2014 "+frameWord(b.loserPlus),
@@ -1971,17 +2414,19 @@ function receiptHTML(b){
     '<div class="c">'+esc(fmtDT(b.ts))+'</div><div class="dash"></div>'+
     '<div class="b">'+esc(tableName(b.table))+'</div><div>'+esc(b.matchLabel)+
     (b.score?" \u00b7 Score "+esc(b.score):"")+(b.minutes?" \u00b7 "+b.minutes+" min":"")+'</div>'+
-    '<div>'+esc(b.teamA)+' vs '+esc(b.teamB)+'</div>'+
+    '<div>'+esc(billPlayersText(b))+'</div>'+
     (b.ballCounts?'<div>Frames: '+esc(b.ballCounts)+'</div>':"")+'<div class="dash"></div>';
   if(b.breakdown&&b.breakdown.length){
     var remaining=b.remainingAfter!=null?b.remainingAfter:Math.max(0,(b.payableTotal||0)-b.paid);
-    var ctx={century:!!b.minutes&&!b.score,normal:b.matchType==="normal"||b.matchLabel==="Normal Frames",both:!b.winnerNames&&!b.minutes&&b.matchLabel!=="Normal Frames",minutes:b.minutes,showPaid:true,method:b.method};
+    var ctx={century:!!b.minutes&&!b.score,normal:b.matchType==="normal"||b.matchLabel==="Normal Frames",both:!b.winnerNames&&!b.minutes&&b.matchLabel!=="Normal Frames",minutes:b.minutes,showPaid:true,method:b.method,loserId:b.centuryLoserId||null,centuryRate:b.centuryRate};
     var involved=b.breakdown.filter(rowInvolved);
     if(!involved.length) h+='<div class="b" style="font-size:14px">Settled \u2713 \u2014 nothing to pay</div>';
     involved.forEach(function(r,i){
       if(i) h+='<div class="dash"></div>';
       h+=linesReceipt(simplePlayerLines(r,ctx));
     });
+    if(b.centuryWinners&&b.centuryWinners.length)
+      h+='<div class="dash"></div><div>Winner \u2014 no charge: '+esc(b.centuryWinners.join(", "))+'</div>';
     /* Paid now + Remaining are inside each player card above. */
   }else{
     if(b.centuryAmt) h+='<div class="line"><span>Today\'s time ('+b.minutes+' min)</span><span>'+rs(b.centuryAmt)+'</span></div>';
@@ -2031,13 +2476,14 @@ function settlementData(pid){
      (or canteen) can be settled; settling closes it and posts both players'
      lost frames once, the other player's balance stays in his account. */
   function settleable(m){
+    if(isMultiCentury(m)) return m.status==="finished"&&m.loserId===pid;
     return m.status==="finished"||
       (m.type==="normal"&&(m.scoreA+m.scoreB>0||m.canteen.length>0));
   }
   var finished=S.matches.filter(function(m){
-    return settleable(m)&&(m.teamA.indexOf(pid)>=0||m.teamB.indexOf(pid)>=0); });
+    return settleable(m)&&matchPlayerIds(m).indexOf(pid)>=0; });
   var playing=S.matches.filter(function(m){
-    return !settleable(m)&&(m.teamA.indexOf(pid)>=0||m.teamB.indexOf(pid)>=0); });
+    return !settleable(m)&&matchPlayerIds(m).indexOf(pid)>=0; });
   var items=finished.map(function(m){
     var c=computeCheckout(m,0,"A");
     var mine=c.charges.filter(function(ch){return ch.playerId===pid;});
@@ -2084,7 +2530,8 @@ function simpleSettlementLines(pid,d,discount,paid,method){
   }
   var lines=[];
   lines.push({kind:"head",label:d.matchFrames>0?name+" lost "+frameWord(d.matchFrames)
-    :d.matchFrames<0?name+" won \u2014 "+frameWord(d.matchFrames)+" deducted":name});
+    :d.matchFrames<0?name+" won \u2014 "+frameWord(d.matchFrames)+" deducted"
+    :d.detail&&d.detail.indexOf("Century:")===0?name+" \u2014 Loser":name});
   if(d.detail) lines.push({kind:"note",label:d.detail});
   if(d.items.length&&(frameAmt!==0||(!d.prev.amount&&!d.canteenShare)))
     lines.push({label:"Today's match"+
@@ -2195,16 +2642,18 @@ function saveSettlement(pid){
         balanceAfter:balance(r.playerId)};
     });
     var payableTotal=breakdown.reduce(function(t,r){return t+Math.max(0,r.netAmount);},0);
-    S.bills.push({id:billId,ts:now,table:i.m.table,matchLabel:matchLabel(i.m),matchType:i.m.type,
+    S.bills.push(Object.assign({id:billId,ts:now,table:i.m.table,matchLabel:matchLabel(i.m),matchType:i.m.type,
       score:isFrameMatch(i.m)?i.m.scoreA+"-"+i.m.scoreB:null,minutes:i.c.minutes||null,
-      teamA:teamNames(i.m.teamA),teamB:teamNames(i.m.teamB),
+      teamA:isMultiCentury(i.m)?matchPlayersText(i.m):teamNames(i.m.teamA),
+      teamB:isMultiCentury(i.m)?"":teamNames(i.m.teamB),
       loserNames:teamNames(i.c.loserIds),winnerNames:i.c.winnerIds.length?teamNames(i.c.winnerIds):"",
       loserPlus:i.c.loserPlus,winnerMinus:i.c.winnerMinus,rate:i.c.effectiveRate||currentRate(i.m),
       ballCounts:i.c.ballCounts||"",frameDetail:i.c.detail||"",centuryRate:i.m.centuryRate,
       frameAmt:i.c.frameAmt,centuryAmt:i.c.centuryAmt,canteen:i.m.canteen.slice(),canteenAmt:i.c.canteenAmt,
       discount:0,total:i.c.total,paid:billPaid,method:billPaid>0?method:null,
       payableTotal:payableTotal,remainingAfter:payableTotal-billPaid,breakdown:breakdown,
-      payerName:p.name,payerPhone:p.phone||"",payerBalanceAfter:null,settlement:true});
+      payerName:p.name,payerPhone:p.phone||"",payerBalanceAfter:null,settlement:true},
+      centuryBillFields(i.m,i.c)));
     S.matches=S.matches.filter(function(y){return y.id!==i.m.id;});
   });
   if(x.discount>0){
@@ -2233,9 +2682,10 @@ function saveSettlement(pid){
     ", remaining "+rs(x.total-x.paid)+", "+d.items.length+" match(es) closed"+
     (d.items.length?" | "+d.items.map(function(i){
       return matchLabel(i.m)+(isFrameMatch(i.m)?" score "+i.m.scoreA+"-"+i.m.scoreB:"")+
-        ": "+i.c.charges.filter(function(ch){return ch.kind==="frame"||ch.kind==="winner";})
+        ": "+i.c.charges.filter(function(ch){return ch.kind==="frame"||ch.kind==="winner"||ch.kind==="century";})
           .map(function(ch){return playerName(ch.playerId)+" "+
-            (ch.frames>0?"lost "+frameWord(ch.frames):"won, "+frameWord(ch.frames)+" deducted")+
+            (ch.kind==="century"?"loser, "+(ch.detail||"century")
+              :ch.frames>0?"lost "+frameWord(ch.frames):"won, "+frameWord(ch.frames)+" deducted")+
             " "+signedRs(ch.amount);}).join(", ");
     }).join("; "):""));
   save(); render();
@@ -2479,7 +2929,7 @@ function viewReports(){
   html+='<h2 class="section-title">Bills in this period</h2><div class="card">';
   html+= bills.length? bills.slice().reverse().slice(0,60).map(function(b){
     return '<div class="listitem"><div style="flex:1;min-width:0"><strong>'+esc(tableName(b.table))+' · '+esc(b.matchLabel)+'</strong>'+
-      '<div class="small muted">'+fmtDT(b.ts)+' · '+esc(b.teamA)+' vs '+esc(b.teamB)+'</div></div>'+
+      '<div class="small muted">'+fmtDT(b.ts)+' · '+esc(billPlayersText(b))+'</div></div>'+
       '<div style="text-align:right"><strong>'+rs(b.total)+'</strong><div class="small muted">received '+rs(b.paid)+
       ((b.remainingAfter!=null?b.remainingAfter:b.total-b.paid)>0?' · balance due '+rs(b.remainingAfter!=null?b.remainingAfter:b.total-b.paid):"")+'</div></div>'+
       '<button class="btn sm" data-action="show-bill" data-id="'+b.id+'">Slip</button></div>';
@@ -2518,7 +2968,7 @@ function exportReportsCSV(){
         ", total Rs "+r.netAmount+", paid Rs "+(r.paidAlloc||0)+
         ", remaining Rs "+Math.max(0,r.netAmount-(r.paidAlloc||0));
     }).join("; ");
-    line(fmtDate(b.ts),fmtTime(b.ts),tableName(b.table),b.matchLabel,b.teamA+" vs "+b.teamB,
+    line(fmtDate(b.ts),fmtTime(b.ts),tableName(b.table),b.matchLabel,billPlayersText(b),
       b.score||"",b.loserPlus,b.canteenAmt||0,b.discount||0,b.total,b.paid,
       b.remainingAfter!=null?b.remainingAfter:b.total-b.paid,b.method||"",perPlayer);
   });
@@ -2602,7 +3052,7 @@ function viewSettings(){
       return '<div class="rule"><div class="rname">'+(n===1?"Single Frame":"Best of "+n)+
         '</div><div class="rdesc">'+desc+'</div></div>';}).join("")+
     '<div class="rule"><div class="rname">Century</div>'+
-    '<div class="rdesc">Pay by minutes.</div></div>'+
+    '<div class="rdesc">Last player pays per minute.</div></div>'+
     '<div class="rule"><div class="rname">Doubles / Team</div>'+
     '<div class="rdesc">Each player pays full frame fee. No split.</div></div></div>'+
     '<label class="f" for="set-bestof-mode">Best-of loser frames</label><select id="set-bestof-mode">'+
@@ -2616,7 +3066,7 @@ function viewSettings(){
     '<option value="split"'+(st.billingRule==="split"?" selected":"")+'>Both, half each</option></select>'+
     '<div class="switchrow"><div><div class="t">Doubles / team charging</div>'+
     '<div class="d">Doubles / team: each player pays full frame fee (no split). '+
-    'Normal: each player pays full for frames his team lost. Best-of: each loser gets full frames, each winner full advance. Century: each player on the paying team pays full time.</div></div></div></div>';
+    'Normal: each player pays full for frames his team lost. Best-of: each loser gets full frames, each winner full advance. Century: last player pays per minute.</div></div></div></div>';
   html+='<div class="card" style="margin-top:14px"><h3>Off-peak / student rate</h3>'+
     '<div class="switchrow"><div><div class="t">Off-peak rate ON</div>'+
     '<div class="d">A discount will apply to the frame rate during the set hours.</div></div>'+
@@ -2738,7 +3188,7 @@ document.addEventListener("click",function(ev){
   var el=ev.target.closest("[data-action]");
   if(!el) return;
   var a=el.getAttribute("data-action"), id=el.getAttribute("data-id");
-  if(a==="overlay"){ if(ev.target===el) closeSheet(); return; }
+  if(a==="overlay"){ if(ev.target===el){ if(centuryBreak) centuryBreakCancel(); else closeSheet(); } return; }
   if(a==="nav"){ var scr=el.getAttribute("data-screen");
     navTo(scr,scr==="players"?ui.playerId:null); }
   else if(a==="close-sheet") closeSheet();
@@ -2774,12 +3224,49 @@ document.addEventListener("click",function(ev){
   else if(a==="sm-normal"){ startSel.type="normal"; renderStartForm(true); }
   else if(a==="sm-century"){ startSel.type="century"; renderStartForm(true); }
   else if(a==="sm-ball"){ startSel.ball=Number(el.getAttribute("data-b")); renderStartForm(true); }
+  else if(a==="sm-century-add"){
+    var addId=val("sm-century-add");
+    if(!addId){ toast("Select a player first"); return; }
+    if(startSel.centuryPlayers.indexOf(addId)>=0){ toast(playerName(addId)+" is already added"); return; }
+    if(startSel.centuryPlayers.length>=10){ toast("Maximum 10 players in one Century match"); return; }
+    startSel.centuryPlayers.push(addId); renderStartForm(true);
+  }
+  else if(a==="sm-century-remove"){
+    startSel.centuryPlayers=startSel.centuryPlayers.filter(function(pid){return pid!==id;});
+    renderStartForm(true);
+  }
+  else if(a==="sm-target-chip"){ startSel.target=Number(el.getAttribute("data-v"))||100;
+    var tgt=document.getElementById("sm-target"); if(tgt) tgt.value=startSel.target;
+    renderStartForm(true); }
   else if(a==="sm-add-player"){
-    window._afterAddPlayer=function(){ renderStartForm(true); };
+    window._afterAddPlayer=function(np){
+      if(startSel&&startSel.type==="century"&&np&&startSel.centuryPlayers.indexOf(np.id)<0
+        &&startSel.centuryPlayers.length<10) startSel.centuryPlayers.push(np.id);
+      renderStartForm(true);
+    };
     playerForm(null);
   }
   else if(a==="sm-start") doStartMatch();
   else if(a==="frame-won") frameWon(id,el.getAttribute("data-side"));
+  else if(a==="century-open") openCenturyBreak(id,el.getAttribute("data-player"));
+  else if(a==="century-break-add") centuryBreakTap(el.getAttribute("data-points"));
+  else if(a==="century-break-undo-tap") centuryBreakUndoTap();
+  else if(a==="century-break-clear") centuryBreakClear();
+  else if(a==="century-break-cancel") centuryBreakCancel();
+  else if(a==="century-break-submit") centurySubmitBreak();
+  else if(a==="century-undo") centuryUndo(id);
+  else if(a==="century-resume") centuryResume(id);
+  else if(a==="checkout-confirm-loser"){
+    var ml=matchById(id), loserPid=el.getAttribute("data-player");
+    if(ml&&isMultiCentury(ml)){
+      var entry=centuryEntry(ml,loserPid);
+      if(entry&&entry.status==="playing"){
+        entry.status="loser"; ml.loserId=loserPid; ml.status="finished";
+        ml.finishedAt=Date.now(); ml.checkoutMinutes=centuryMinutes(ml);
+        save(); render(); checkoutForm(id);
+      }
+    }
+  }
   else if(a==="next-ball") setNextBall(id,el.getAttribute("data-b"));
   else if(a==="next-keep") openMatch(id);
   else if(a==="frame-remove") frameRemove(id,el.getAttribute("data-side"));
@@ -2824,8 +3311,8 @@ document.addEventListener("click",function(ev){
     var m4=matchById(id);
     if(m4){
       restoreCanteenStock(m4.canteen);
-      audit("Match cancelled", tableName(m4.table)+" "+matchLabel(m4)+" "+teamNames(m4.teamA)+
-        " vs "+teamNames(m4.teamB)+" — no charge, canteen stock restored");
+      audit("Match cancelled", tableName(m4.table)+" "+matchLabel(m4)+" "+matchPlayersText(m4)+
+        " — no charge, canteen stock restored");
     }
     S.matches=S.matches.filter(function(x){return x.id!==id;});
     save(); closeSheet(); render();
@@ -3046,6 +3533,24 @@ document.addEventListener("change",function(ev){
   }
 });
 setInterval(function(){
+  document.querySelectorAll("[data-century-clock]").forEach(function(el){
+    var start=Number(el.getAttribute("data-start"))||Date.now();
+    var fin=Number(el.getAttribute("data-finished"))||0;
+    el.textContent=clockText((fin||Date.now())-start);
+  });
+  document.querySelectorAll("[data-century-minutes]").forEach(function(el){
+    var start=Number(el.getAttribute("data-start"))||Date.now();
+    var fin=Number(el.getAttribute("data-finished"))||0;
+    el.textContent=Math.max(1,Math.ceil(((fin||Date.now())-start)/60000));
+  });
+  document.querySelectorAll("[data-century-amount]").forEach(function(el){
+    var start=Number(el.getAttribute("data-start"))||Date.now();
+    var fin=Number(el.getAttribute("data-finished"))||0;
+    var mins=Math.max(1,Math.ceil(((fin||Date.now())-start)/60000));
+    el.textContent=rs(mins*(Number(el.getAttribute("data-rate"))||0));
+  });
+},1000);
+setInterval(function(){
   document.querySelectorAll("[data-elapsed]").forEach(function(el){
     el.textContent=elapsedText(Number(el.getAttribute("data-elapsed")));
   });
@@ -3137,6 +3642,22 @@ setInterval(function(){
   c8.charges.forEach(function(ch){ by8[ch.playerId]=ch; });
   console.assert(by8.__a1.amount===100&&by8.__a2.amount===100&&!by8.__b1&&c8.centuryAmt===200,
     "Doubles Century full-fee check failed",c8);
+  /* Multi-player Century: 4 players, target 100, three winners, last player
+     loser pays 37 min x Rs 10 = Rs 370; winners pay nothing; canteen on loser. */
+  var probe9={type:"century",table:0,doubles:false,teamA:["__c1","__c2","__c3","__c4"],teamB:[],
+    scoreA:0,scoreB:0,start:Date.now()-37*60000,finishedAt:Date.now(),checkoutMinutes:37,
+    centuryRate:10,target:100,loserId:"__c4",status:"finished",custom:null,log:[],
+    canteen:[{name:"Tea",price:50,qty:1}],
+    centuryPlayers:[
+      {playerId:"__c1",score:104,status:"winner",finishOrder:1},
+      {playerId:"__c2",score:100,status:"winner",finishOrder:2},
+      {playerId:"__c3",score:101,status:"winner",finishOrder:3},
+      {playerId:"__c4",score:73,status:"loser",finishOrder:null}]};
+  var c9=computeCheckout(probe9,0,"A"), by9={};
+  c9.charges.forEach(function(ch){ by9[ch.playerId]=(by9[ch.playerId]||0)+ch.amount; });
+  console.assert(c9.centuryAmt===370&&by9.__c4===420&&!by9.__c1&&!by9.__c2&&!by9.__c3&&
+    c9.winnerIds.length===3&&c9.loserIds[0]==="__c4"&&c9.minutes===37,
+    "Multi-player Century loser-pays check failed",c9);
 })();
 render();
 </script>
