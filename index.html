@@ -4,8 +4,29 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+<meta name="description" content="Snooker club management software for Pakistan: manage tables, frame accounts, Best-of and normal frames billing, canteen sales and daily income reports.">
+<meta name="keywords" content="snooker club software Pakistan, snooker club manager, FrameKhata, snooker billing software, snooker table management, frame account, century billing">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://jt648252-bot.github.io/framekhata-snooker/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FrameKhata">
+<meta property="og:locale" content="en_PK">
+<meta property="og:title" content="FrameKhata — Snooker Club Manager | Snooker Club Software Pakistan">
+<meta property="og:description" content="Snooker club management software for Pakistan: manage tables, frame accounts, Best-of and normal frames billing, canteen sales and daily income reports.">
+<meta property="og:url" content="https://jt648252-bot.github.io/framekhata-snooker/">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="FrameKhata — Snooker Club Manager | Snooker Club Software Pakistan">
+<meta name="twitter:description" content="Snooker club management software for Pakistan: manage tables, frame accounts, Best-of and normal frames billing, canteen sales and daily income reports.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FrameKhata">
+<meta name="theme-color" content="#0e5c2e">
 <link rel="icon" href="data:,">
-<title>FrameKhata — Snooker Club Manager</title>
+<title>FrameKhata — Snooker Club Manager | Snooker Club Software Pakistan</title>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"FrameKhata — Snooker Club Manager","applicationCategory":"BusinessApplication","operatingSystem":"Web, Android","url":"https://jt648252-bot.github.io/framekhata-snooker/","description":"Snooker club management software for Pakistan: manage tables, frame accounts, Best-of and normal frames billing, canteen sales and daily income reports.","offers":{"@type":"Offer","price":"999","priceCurrency":"PKR"}}
+</script>
 <style>
 :root{
   --bg:#eef3ee; --surface:#ffffff; --surface2:#f4f8f4; --ink:#14231a; --muted:#5c6f62;
@@ -129,12 +150,16 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--felt);outline-of
 table.led{width:100%;border-collapse:collapse;font-size:14px}
 table.led th,table.led td{padding:9px 7px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 table.led th{color:var(--muted);font-size:12.5px}
+@media(max-width:620px){table.led{font-size:13px}
+  table.led th,table.led td{padding:8px 5px;overflow-wrap:break-word}
+  table.led td{white-space:normal!important}
+  table.led td.num{white-space:nowrap!important}}
 .num{text-align:right!important;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pos{color:var(--red);font-weight:750}.neg{color:var(--blue);font-weight:750}
 .statgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
 .stat .v{font-size:26px;font-weight:900;margin-top:4px}
 .stat .k{font-size:13px;color:var(--muted);font-weight:700}
-.listitem{display:flex;align-items:center;gap:12px;padding:13px 4px;border-bottom:1px solid var(--line)}
+.listitem{display:flex;align-items:center;gap:12px;padding:13px 4px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .listitem:last-child{border-bottom:0}
 .avatar{width:46px;height:46px;border-radius:50%;background:var(--felt);color:#fff;flex:none;
   display:grid;place-items:center;font-weight:850;font-size:18px}
@@ -153,8 +178,15 @@ table.led th{color:var(--muted);font-size:12.5px}
 .pay-player{background:var(--red-bg);color:var(--red);border:1.5px solid var(--red)}
 .pay-club{background:var(--blue-bg);color:var(--blue);border:1.5px solid var(--blue)}
 .pay-settled{background:var(--green-bg);color:var(--felt);border:1.5px solid var(--felt)}
-.bill .line>span:first-child{min-width:0;overflow-wrap:anywhere}
+.bill .line>span:first-child{min-width:0;overflow-wrap:break-word}
 .bill .line>span:last-child{white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.rules{border:1.5px dashed var(--line);border-radius:12px;padding:6px 16px;background:var(--surface2);margin:12px 0}
+.rule{padding:10px 0;border-bottom:1px solid var(--line)}
+.rule:last-child{border-bottom:0}
+.rule .rname{font-weight:800;font-size:15.5px}
+.rule .rdesc{font-size:14.5px;color:var(--muted);margin-top:2px;line-height:1.45;overflow-wrap:break-word}
+@media(min-width:720px){.rules{display:grid;grid-template-columns:1fr 1fr;column-gap:32px}
+  .rule:nth-last-child(2){border-bottom:0}}
 .player-bill{padding:12px 0;border-bottom:1px solid var(--line)}
 .player-bill:first-child{padding-top:2px}
 .player-bill:last-child{border-bottom:0;padding-bottom:2px}
@@ -173,6 +205,9 @@ table.led th{color:var(--muted);font-size:12.5px}
 .notice{background:var(--gold-bg);border:1px solid var(--gold);border-radius:12px;padding:13px 15px;font-size:14.5px}
 .kv{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-bottom:1px solid var(--line)}
 .kv:last-child{border-bottom:0}
+.kv>*{min-width:0;overflow-wrap:break-word}
+.kv>strong{white-space:nowrap;flex:none}
+.switchrow>div:first-child{min-width:0}
 .btn.canteen{background:var(--gold-bg);border-color:var(--gold);color:var(--ink)}
 .b-low{background:var(--gold-bg);color:var(--gold)}
 .b-out{background:var(--red-bg);color:var(--red)}
@@ -185,11 +220,33 @@ table.led th{color:var(--muted);font-size:12.5px}
 .receipt{width:80mm;max-width:100%;margin:0 auto;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;color:#000;background:#fff;padding:10px 6px}
 .receipt .c{text-align:center}.receipt .b{font-weight:800}.receipt .dash{border-top:1px dashed #000;margin:7px 0}
 .receipt .line{display:flex;justify-content:space-between;gap:12px}
-.receipt .line>span:first-child{min-width:0;overflow-wrap:anywhere}
+.receipt .line>span:first-child{min-width:0;overflow-wrap:break-word}
 .receipt .line>span:last-child{white-space:nowrap;text-align:right}
 .receipt .total{font-size:16px;font-weight:900}
 .setrow{display:grid;grid-template-columns:1fr 130px 150px;gap:10px;margin-top:10px}
 @media(max-width:620px){.setrow{grid-template-columns:1fr 1fr}.setrow .btn{grid-column:1/-1}}
+/* phone layout: nothing wider than the screen, rows wrap instead of squeezing */
+html,body{overflow-x:clip}
+img,table{max-width:100%}
+.cols2>*,.cols3>*,.grid>*{min-width:0}
+input,select,textarea{min-width:0;max-width:100%}
+header.top .inner>div{min-width:0}
+header.top h1{overflow-wrap:break-word}
+@media(max-width:700px){.cols2.stack-sm{grid-template-columns:1fr}}
+@media(max-width:620px){
+  .wrap{padding:12px 12px 24px}
+  .card{padding:14px}
+  header.top{padding:10px 12px}
+  header.top h1{font-size:18px}
+  .topstats{margin-left:0}
+  .topstats .chip{font-size:12.5px;padding:5px 9px}
+  .section-title{font-size:17px}
+  .bill{padding:13px}
+  .sheet{padding:18px 14px calc(18px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  .bar-row{grid-template-columns:74px 1fr auto;font-size:13px}
+  .stat .v{font-size:22px}
+  nav.tabs button{font-size:12.5px;padding:0 2px}
+}
 @media print{
   @page{size:80mm auto;margin:4mm}
   body>*{display:none!important}
@@ -198,17 +255,12 @@ table.led th{color:var(--muted);font-size:12.5px}
 }
 #print-area{display:none}
 </style>
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="FrameKhata">
-<meta name="theme-color" content="#0e5c2e">
 <link rel="manifest" href="manifest.json">
 </head>
 <body>
 <header class="top"><div class="inner">
   <div class="ball" aria-hidden="true">8</div>
-  <div><h1 id="club-name">FrameKhata</h1><div class="sub" id="club-sub">Snooker Club Manager</div></div>
+  <div><h1 id="club-name">FrameKhata Snooker Club</h1><div class="sub" id="club-sub">Snooker Club Manager</div></div>
   <div class="topstats" id="topstats"></div>
 </div></header>
 <nav class="tabs" id="tabs" aria-label="Main"></nav>
@@ -1463,8 +1515,8 @@ function billText(b){
 function receiptHTML(b){
   var h='<div class="receipt"><div class="c b" style="font-size:16px">'+esc(S.settings.clubName)+'</div>'+
     '<div class="c">'+esc(fmtDT(b.ts))+'</div><div class="dash"></div>'+
-    '<div class="line"><span>'+esc(tableName(b.table))+'</span><span>'+esc(b.matchLabel)+
-    (b.score?" \u00b7 Score "+esc(b.score):"")+(b.minutes?" \u00b7 "+b.minutes+" min":"")+'</span></div>'+
+    '<div class="b">'+esc(tableName(b.table))+'</div><div>'+esc(b.matchLabel)+
+    (b.score?" \u00b7 Score "+esc(b.score):"")+(b.minutes?" \u00b7 "+b.minutes+" min":"")+'</div>'+
     '<div>'+esc(b.teamA)+' vs '+esc(b.teamB)+'</div><div class="dash"></div>';
   if(b.breakdown&&b.breakdown.length){
     var remaining=b.remainingAfter!=null?b.remainingAfter:Math.max(0,(b.payableTotal||0)-b.paid);
@@ -1868,7 +1920,7 @@ function viewReports(){
     '<div class="card stat"><div class="k">Bills made</div><div class="v">'+bills.length+'</div><div class="small muted">total '+rs(bills.reduce(function(x,b){return x+b.total;},0))+'</div></div>'+
     '<div class="card stat"><div class="k">Expenses</div><div class="v">'+rs(expTotal)+'</div><div class="small muted">'+expenses.length+' entries</div></div>'+
     '<div class="card stat"><div class="k">Net (income − expenses)</div><div class="v">'+rs(income-expTotal)+'</div></div></div>';
-  html+='<div class="cols2" style="margin-top:14px;align-items:start">';
+  html+='<div class="cols2 stack-sm" style="margin-top:14px;align-items:start">';
   html+='<div class="card"><h3>Table-wise income</h3>'+
     (Object.keys(byTable).length?Object.keys(byTable).map(function(k){
       return '<div class="kv"><span>'+esc(k)+'</span><strong>'+rs(byTable[k])+'</strong></div>';}).join("")
@@ -2068,13 +2120,19 @@ function viewSettings(){
     '<option value="double"'+(st.doublesRate==="double"?" selected":"")+'>Double</option></select></div></div>'+
     '<p class="small muted">Changing a rate will not change amounts already in accounts — the rate is locked when frames are added.</p></div>';
   html+='<div class="card" style="margin-top:14px"><h3>Frame charging rules</h3>'+
-    '<div class="bill" style="margin:12px 0">'+
-    '<div class="line"><span>Normal Frames</span><span>Each player pays <strong>frames he lost</strong> × frame rate</span></div>'+
+    '<div class="rules">'+
+    '<div class="rule"><div class="rname">Normal Frames</div>'+
+    '<div class="rdesc">Each player pays for the frames he lost.</div></div>'+
     [1,3,5,7,9,11].map(function(n){
       var f=bestOfFrames(n,Math.ceil(n/2),Math.floor(n/2));
-      return '<div class="line"><span>'+(n===1?"Single Frame":"Best of "+n)+'</span><span>Loser <strong>+'+f.loserPlus+
-        ' frames</strong> · Winner <strong>−'+f.winnerMinus+' frames</strong></span></div>';}).join("")+'</div>'+
-    '<label class="f" for="set-bestof-mode">Best-of loser frames (Normal Frames always charges frames lost)</label><select id="set-bestof-mode">'+
+      var desc=n===1?"Loser pays 1 frame."
+        :"Loser +"+f.loserPlus+" frames · Winner −"+f.winnerMinus+
+          (f.winnerMinus===1?" frame":" frames")+" advance.";
+      return '<div class="rule"><div class="rname">'+(n===1?"Single Frame":"Best of "+n)+
+        '</div><div class="rdesc">'+desc+'</div></div>';}).join("")+
+    '<div class="rule"><div class="rname">Century</div>'+
+    '<div class="rdesc">Pay by minutes.</div></div></div>'+
+    '<label class="f" for="set-bestof-mode">Best-of loser frames</label><select id="set-bestof-mode">'+
     '<option value="fixed"'+(st.bestOfMode==="fixed"?" selected":"")+'>Fixed (Bo3 +2, Bo5 +3, Bo7 +4) — whatever the score</option>'+
     '<option value="actual"'+(st.bestOfMode==="actual"?" selected":"")+'>Actual frames lost</option></select>'+
     '<div class="switchrow"><div><div class="t">Winner deduction becomes an advance</div>'+
