@@ -167,6 +167,9 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--felt);outline-of
 .century-card .cname{font-size:18px;font-weight:850;overflow-wrap:anywhere}
 .century-card .cscore{font-size:34px;font-weight:900;line-height:1.15}
 .century-card .cscore small{font-size:17px;color:var(--muted);font-weight:750}
+.century-card .cscore.neg{color:var(--red)}
+.break-now .bafter.neg{color:var(--red)}
+.neg-score{color:var(--red)}
 button.century-card{width:100%;text-align:left;font:inherit;color:var(--ink);cursor:pointer}
 button.century-card:active{background:var(--green-bg)}
 .century-card .cbreaks{font-size:14px;color:var(--muted);font-weight:700;overflow-wrap:anywhere}
@@ -414,13 +417,13 @@ function normalizeState(st){
       if(m.loserId===undefined) m.loserId=null;
       if(m.finishedAt===undefined) m.finishedAt=null;
       m.centuryPlayers.forEach(function(cp){
-        if(cp.score==null) cp.score=0;
+        cp.score=Number(cp.score)||0; /* total may be minus after fouls */
         if(!cp.status) cp.status="playing";
         if(cp.finishOrder===undefined) cp.finishOrder=null;
         /* Submitted breaks history; older matches scored by direct taps
            have none recorded, so start empty and keep their total. */
         if(!Array.isArray(cp.breaks)) cp.breaks=[];
-        cp.breaks=cp.breaks.map(function(x){return Number(x)||0;}).filter(function(x){return x>0;});
+        cp.breaks=cp.breaks.map(function(x){return Number(x)||0;}).filter(function(x){return x!==0;}); /* keep minus foul breaks */
       });
     }
   });
@@ -917,7 +920,7 @@ function viewTables(){
             var cpCanteen=canteenTotalFor(m,cp.playerId);
             return '<div class="mini-player"><span class="mn">'+esc(playerName(cp.playerId))+
               (cpCanteen?' <span class="muted small">\u00b7 \u2615 Canteen '+rs(cpCanteen)+'</span>':"")+'</span>'+
-              '<span>'+badge+' <strong>'+cp.score+' / '+m.target+'</strong></span></div>';
+              '<span>'+badge+' <strong'+(cp.score<0?' class="neg-score"':"")+'>'+cp.score+' / '+m.target+'</strong></span></div>';
           }).join("")+'</div>';
       }
       html+='<div class="card table-card playing"><div class="row spread"><strong>'+esc(tableName(t))+'</strong>'+
@@ -1370,13 +1373,13 @@ function openMatch(id){
       'When a player reaches '+m.target+' on Submit, he is marked Winner and his card locks. '+
       'Play goes on until one player is left \u2014 he is the Loser and pays per minute.</p>'+
       '<div class="century-grid">'+m.centuryPlayers.map(function(cp){
-        var pct=Math.min(100,Math.round(cp.score/m.target*100));
+        var pct=Math.max(0,Math.min(100,Math.round(cp.score/m.target*100))); /* minus total: empty bar */
         var badge=cp.status==="winner"?'<span class="badge b-winner">🏆 Winner '+cp.finishOrder+'</span>'
           :cp.status==="loser"?'<span class="badge b-loser">Loser \u2014 pays per minute</span>'
           :'<span class="badge b-play">Playing</span>';
         var locked=cp.status!=="playing"||finished;
         var inner='<div class="row spread"><span class="cname">'+esc(playerName(cp.playerId))+'</span>'+badge+'</div>'+
-          '<div class="cscore">'+cp.score+' <small>/ '+m.target+'</small></div>'+
+          '<div class="cscore'+(cp.score<0?" neg":"")+'">'+cp.score+' <small>/ '+m.target+'</small></div>'+
           '<div class="progress" aria-hidden="true"><span style="width:'+pct+'%"></span></div>'+
           '<div class="cbreaks">'+esc(centuryBreaksText(cp))+'</div>'+
           (canteenTotalFor(m,cp.playerId)>0
@@ -1571,7 +1574,7 @@ function centurySnapshot(m){
 function centuryBreaksText(cp){
   var b=Array.isArray(cp.breaks)?cp.breaks:[];
   if(b.length) return "Breaks: "+b.join(", ");
-  return cp.score>0?"Breaks: not recorded":"No breaks yet";
+  return cp.score!==0?"Breaks: not recorded":"No breaks yet";
 }
 function centuryBreakTotal(){
   return centuryBreak?centuryBreak.taps.reduce(function(s,x){return s+x;},0):0;
@@ -1591,14 +1594,14 @@ function renderCenturyBreakPopup(){
   var id=centuryBreak.matchId, pid=centuryBreak.playerId;
   var m=matchById(id), cp=m?centuryEntry(m,pid):null;
   if(!m||!cp||cp.status!=="playing"||m.status==="finished"){ centuryBreak=null; return; }
-  var cur=centuryBreakTotal(), after=Math.max(0,cp.score+cur);
+  var cur=centuryBreakTotal(), after=cp.score+cur; /* total can go minus on fouls */
   var name=playerName(pid);
   openSheet(
     '<div class="row"><div><h2>'+esc(name)+' \u2014 mark break</h2>'+
     '<div class="muted small">'+esc(tableName(m.table))+' \u00b7 Century \u00b7 Target '+m.target+'</div></div>'+
     '<button class="iconbtn close" data-action="century-break-cancel" aria-label="Close without submitting">\u2715</button></div>'+
     '<div class="card break-now">'+
-      '<div class="muted small">Previous total score: <strong>'+cp.score+' / '+m.target+'</strong> \u00b7 '+
+      '<div class="muted small">Previous total score: <strong'+(cp.score<0?' class="neg-score"':"")+'>'+cp.score+' / '+m.target+'</strong> \u00b7 '+
         esc(centuryBreaksText(cp))+'</div>'+
       '<div class="muted small" style="margin-top:10px">Current break</div>'+
       '<div class="bnum'+(cur<0?" neg":"")+'">'+cur+'</div>'+
@@ -1606,7 +1609,7 @@ function renderCenturyBreakPopup(){
         ?"Marked: "+centuryBreak.taps.map(function(x){
             return x<0?"\u2212"+(-x):"+"+x;}).join(" ")
         :"Tap +2 to +7 or +10 for each ball potted in this break.")+'</div>'+
-      '<div class="bafter">Total after submit: '+after+' / '+m.target+'</div>'+
+      '<div class="bafter'+(after<0?" neg":"")+'">Total after submit: '+after+' / '+m.target+'</div>'+
       (cur>0&&after>=m.target?'<div class="small" style="margin-top:4px"><strong>Target reached \u2014 Submit will mark '+
         esc(name)+' as Winner.</strong></div>':"")+
     '</div>'+
@@ -1705,7 +1708,7 @@ function centurySubmitBreak(){
   if(!Array.isArray(m.centuryLog)) m.centuryLog=[];
   if(!Array.isArray(cp.breaks)) cp.breaks=[];
   m.centuryLog.push({playerId:pid,points:points,break:points,prev:centurySnapshot(m)});
-  cp.score=Math.max(0,cp.score+points); /* foul may take break negative; total never below 0 */
+  cp.score=cp.score+points; /* fouls can take the total below 0, e.g. 0 - 7 = -7 */
   cp.breaks.push(points);
   var msg=playerName(pid)+(points<0?" foul ":" break ")+points+
     " submitted \u00b7 total "+cp.score+" / "+m.target;
@@ -1739,7 +1742,7 @@ function centuryUndo(id){
     m.checkoutMinutes=last.prev.checkoutMinutes;
   }else{
     var cp=centuryEntry(m,last.playerId);
-    if(cp){ cp.score=Math.max(0,cp.score-(Number(last.points)||0));
+    if(cp){ cp.score=cp.score-(Number(last.points)||0); /* undo restores minus totals too */
       if(Array.isArray(cp.breaks)&&cp.breaks.length&&
          cp.breaks[cp.breaks.length-1]===(Number(last.break)||Number(last.points)||0)) cp.breaks.pop();
       if(cp.status==="winner"){ cp.status="playing"; cp.finishOrder=null; } }
