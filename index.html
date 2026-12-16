@@ -1,0 +1,2548 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>FrameKhata — Snooker Club Manager</title>
+<style>
+:root{
+  --bg:#eef3ee; --surface:#ffffff; --surface2:#f4f8f4; --ink:#14231a; --muted:#5c6f62;
+  --line:#d7e2d8; --felt:#0d5c36; --felt2:#0a4528; --gold:#b8860b; --gold-bg:#fdf3d7;
+  --red:#b3261e; --red-bg:#fdecea; --green-bg:#e3f2e7; --blue:#175cd3; --blue-bg:#e8f0fe;
+  --shadow:0 2px 10px rgba(10,50,30,.10); --radius:14px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0a1710; --surface:#12241a; --surface2:#17301f; --ink:#eaf4ec; --muted:#9db8a6;
+    --line:#24402f; --felt:#1d9e5f; --felt2:#157347; --gold:#e3b341; --gold-bg:#2e2a12;
+    --red:#ff8a80; --red-bg:#3a1714; --green-bg:#14351f; --blue:#8ab4ff; --blue-bg:#16283f;
+    --shadow:0 2px 10px rgba(0,0,0,.45);
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;
+  padding-bottom:calc(76px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+h1,h2,h3{margin:0}
+.wrap{max-width:1100px;margin:0 auto;padding:14px 14px 28px}
+header.top{position:sticky;top:0;z-index:30;background:var(--felt2);color:#fff;
+  padding:12px 14px calc(12px);box-shadow:var(--shadow)}
+header.top .inner{max-width:1100px;margin:0 auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ball{width:38px;height:38px;border-radius:50%;flex:none;display:grid;place-items:center;
+  background:radial-gradient(circle at 32% 30%,#fff 0 18%,#e8e8e8 19% 34%,#111 35% 100%);
+  color:#111;font-weight:800;font-size:15px;border:2px solid rgba(255,255,255,.65)}
+header.top h1{font-size:20px;line-height:1.15}
+header.top .sub{font-size:12.5px;opacity:.88}
+.topstats{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.topstats .chip{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);
+  padding:6px 10px;border-radius:999px;font-size:13px;font-weight:600}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--surface);
+  border-top:1px solid var(--line);display:flex;
+  padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
+nav.tabs button{flex:1;min-height:60px;background:none;border:0;font-size:13px;font-weight:650;
+  color:var(--muted);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+nav.tabs button .ic{font-size:20px;line-height:1}
+nav.tabs button.active{color:var(--felt)}
+@media(min-width:820px){
+  body{padding-bottom:0}
+  nav.tabs{position:sticky;top:64px;bottom:auto;border-top:0;border-bottom:1px solid var(--line);padding-bottom:0}
+  nav.tabs button{flex-direction:row;min-height:48px;font-size:15px;gap:8px}
+}
+.grid{display:grid;gap:14px}
+.tables-grid{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+@media(max-width:560px){.tables-grid{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+  padding:16px;box-shadow:var(--shadow)}
+.table-card{border-top:6px solid var(--felt)}
+.table-card.playing{border-top-color:var(--gold)}
+.table-card.closed{opacity:.72;border-top-color:var(--muted)}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.spread{justify-content:space-between}
+.muted{color:var(--muted)} .small{font-size:13px} .tiny{font-size:12px}
+.big{font-size:22px;font-weight:800}
+.badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12.5px;font-weight:700}
+.b-free{background:var(--green-bg);color:var(--felt)}
+.b-play{background:var(--gold-bg);color:var(--gold)}
+.b-closed{background:var(--surface2);color:var(--muted)}
+.b-owe{background:var(--red-bg);color:var(--red)}
+.b-adv{background:var(--blue-bg);color:var(--blue)}
+.b-clear{background:var(--green-bg);color:var(--felt)}
+.vs{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0;text-align:center}
+.vs .side{flex:1;min-width:0}
+.vs .name{font-weight:750;overflow-wrap:anywhere}
+.vs .score{font-size:34px;font-weight:900;line-height:1.1}
+.vs .mid{color:var(--muted);font-weight:700;font-size:13px}
+.btn{min-height:46px;padding:10px 16px;border-radius:11px;border:1px solid var(--line);
+  background:var(--surface2);font-weight:700;font-size:15px;display:inline-flex;align-items:center;
+  justify-content:center;gap:7px;text-decoration:none;color:var(--ink)}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--felt);border-color:var(--felt);color:#fff}
+.btn.gold{background:var(--gold);border-color:var(--gold);color:#fff}
+.btn.danger{background:var(--red-bg);border-color:var(--red);color:var(--red)}
+.btn.block{width:100%}
+.btn.sm{min-height:40px;padding:7px 12px;font-size:14px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btnrow{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}
+.btnrow .btn{flex:1;min-width:120px}
+label.f{display:block;font-size:13.5px;font-weight:700;margin:14px 0 6px;color:var(--muted)}
+input[type=text],input[type=tel],input[type=number],input[type=time],input[type=password],input[type=date],select,textarea{
+  width:100%;min-height:48px;padding:10px 12px;border:1.5px solid var(--line);border-radius:11px;
+  background:var(--surface);font-size:16px}
+textarea{min-height:70px}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--felt);outline-offset:1px}
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.cols3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media(max-width:620px){.cols3{grid-template-columns:1fr 1fr}}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chipbtn{min-height:46px;padding:9px 15px;border-radius:999px;border:1.5px solid var(--line);
+  background:var(--surface);font-weight:700;font-size:15px}
+.chipbtn.sel{background:var(--felt);border-color:var(--felt);color:#fff}
+.switchrow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}
+.switchrow:last-child{border-bottom:0}
+.switchrow .t{font-weight:700}.switchrow .d{font-size:13px;color:var(--muted);margin-top:2px}
+.switch{position:relative;width:56px;height:34px;flex:none}
+.switch input{opacity:0;width:100%;height:100%;position:absolute;margin:0;cursor:pointer;z-index:2}
+.switch .track{position:absolute;inset:0;background:var(--line);border-radius:999px;transition:.15s}
+.switch .track:after{content:"";position:absolute;top:4px;left:4px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:var(--shadow);transition:.15s}
+.switch input:checked + .track{background:var(--felt)}
+.switch input:checked + .track:after{left:26px}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:60;display:flex;align-items:flex-end;justify-content:center}
+@media(min-width:720px){.overlay{align-items:center;padding:20px}}
+.sheet{background:var(--surface);width:100%;max-width:640px;max-height:92dvh;overflow:auto;
+  border-radius:18px 18px 0 0;padding:20px 18px calc(20px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+@media(min-width:720px){.sheet{border-radius:18px}}
+.sheet h2{font-size:20px}
+.sheet-foot{position:sticky;bottom:-20px;background:var(--surface);z-index:3;
+  padding:12px 0 20px;border-top:1px solid var(--line)}
+.sheet .close{margin-left:auto}
+.iconbtn{min-width:44px;min-height:44px;border-radius:50%;border:1px solid var(--line);background:var(--surface2);font-size:18px}
+.scorebtns{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
+.scorebtn{min-height:104px;border-radius:16px;border:2px solid var(--felt);background:var(--green-bg);
+  font-size:17px;font-weight:800;padding:14px;color:var(--ink);overflow-wrap:anywhere}
+.scorebtn .s{display:block;font-size:40px;line-height:1.15}
+.scorebtn small{font-weight:650;color:var(--muted)}
+table.led{width:100%;border-collapse:collapse;font-size:14px}
+table.led th,table.led td{padding:9px 7px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+table.led th{color:var(--muted);font-size:12.5px}
+.num{text-align:right!important;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pos{color:var(--red);font-weight:750}.neg{color:var(--blue);font-weight:750}
+.statgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat .v{font-size:26px;font-weight:900;margin-top:4px}
+.stat .k{font-size:13px;color:var(--muted);font-weight:700}
+.listitem{display:flex;align-items:center;gap:12px;padding:13px 4px;border-bottom:1px solid var(--line)}
+.listitem:last-child{border-bottom:0}
+.avatar{width:46px;height:46px;border-radius:50%;background:var(--felt);color:#fff;flex:none;
+  display:grid;place-items:center;font-weight:850;font-size:18px}
+.empty{text-align:center;padding:38px 18px;color:var(--muted)}
+.empty .ic{font-size:44px;display:block;margin-bottom:10px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(88px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  z-index:90;background:#14231a;color:#fff;padding:13px 20px;border-radius:12px;font-weight:700;
+  box-shadow:var(--shadow);max-width:92vw;text-align:center}
+@media(min-width:820px){.toast{bottom:28px}}
+.bill{border:1.5px dashed var(--line);border-radius:12px;padding:16px;background:var(--surface2);font-size:15px}
+.bill .line{display:flex;justify-content:space-between;gap:14px;padding:5px 0}
+.bill .total{border-top:1.5px solid var(--line);margin-top:8px;padding-top:10px;font-size:19px;font-weight:900}
+.bill-sec{font-size:15px;margin:14px 0 6px;padding-top:10px;border-top:1.5px solid var(--line)}
+.bill-sec:first-child{margin-top:0;padding-top:0;border-top:0}
+.payable{margin-top:10px;padding:12px 14px;border-radius:11px;font-size:17px;font-weight:900;text-align:center}
+.pay-player{background:var(--red-bg);color:var(--red);border:1.5px solid var(--red)}
+.pay-club{background:var(--blue-bg);color:var(--blue);border:1.5px solid var(--blue)}
+.pay-settled{background:var(--green-bg);color:var(--felt);border:1.5px solid var(--felt)}
+.bill .line>span:first-child{min-width:0;overflow-wrap:anywhere}
+.bill .line>span:last-child{white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.player-bill{padding:12px 0;border-bottom:1px solid var(--line)}
+.player-bill:first-child{padding-top:2px}
+.player-bill:last-child{border-bottom:0;padding-bottom:2px}
+.player-bill .pname{font-size:17px;font-weight:850;margin-bottom:4px}
+.bill .line.total-pay{font-size:20px;font-weight:900;border-top:1.5px solid var(--line);margin-top:7px;padding-top:9px}
+.final-line{margin-top:14px;padding:13px 14px;border-radius:11px;font-size:17px;font-weight:850;
+  text-align:center;background:var(--surface2);border:1.5px solid var(--line)}
+.final-line.settled{background:var(--green-bg);color:var(--felt);border-color:var(--felt)}
+.final-line.due{background:var(--red-bg);color:var(--red);border-color:var(--red)}
+.section-title{font-size:18px;margin:22px 0 12px}
+.section-title:first-child{margin-top:4px}
+.searchbar{position:relative;margin-bottom:14px}
+.searchbar input{padding-left:44px}
+.searchbar span{position:absolute;left:15px;top:50%;transform:translateY(-50%);font-size:18px}
+.qtybtn{min-width:44px;min-height:44px;border-radius:11px;border:1.5px solid var(--line);background:var(--surface2);font-size:20px;font-weight:800}
+.notice{background:var(--gold-bg);border:1px solid var(--gold);border-radius:12px;padding:13px 15px;font-size:14.5px}
+.kv{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-bottom:1px solid var(--line)}
+.kv:last-child{border-bottom:0}
+.btn.canteen{background:var(--gold-bg);border-color:var(--gold);color:var(--ink)}
+.b-low{background:var(--gold-bg);color:var(--gold)}
+.b-out{background:var(--red-bg);color:var(--red)}
+.b-ok{background:var(--green-bg);color:var(--felt)}
+.canteen-setrow{display:grid;grid-template-columns:1fr 100px 100px 48px;gap:10px;margin-top:10px;align-items:center}
+@media(max-width:620px){.canteen-setrow{grid-template-columns:1fr 1fr}.canteen-setrow .btn{min-height:48px}}
+.bar-row{display:grid;grid-template-columns:86px 1fr auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.bar-track{background:var(--surface2);border-radius:999px;height:14px;overflow:hidden}
+.bar-fill{background:var(--felt);height:100%;border-radius:999px}
+.receipt{width:80mm;max-width:100%;margin:0 auto;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;color:#000;background:#fff;padding:10px 6px}
+.receipt .c{text-align:center}.receipt .b{font-weight:800}.receipt .dash{border-top:1px dashed #000;margin:7px 0}
+.receipt .line{display:flex;justify-content:space-between;gap:12px}
+.receipt .line>span:first-child{min-width:0;overflow-wrap:anywhere}
+.receipt .line>span:last-child{white-space:nowrap;text-align:right}
+.receipt .total{font-size:16px;font-weight:900}
+.setrow{display:grid;grid-template-columns:1fr 130px 150px;gap:10px;margin-top:10px}
+@media(max-width:620px){.setrow{grid-template-columns:1fr 1fr}.setrow .btn{grid-column:1/-1}}
+@media print{
+  @page{size:80mm auto;margin:4mm}
+  body>*{display:none!important}
+  #print-area{display:block!important;color:#000;background:#fff;padding:0}
+  #print-area .receipt{width:72mm;padding:0}
+}
+#print-area{display:none}
+</style>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FrameKhata">
+<meta name="theme-color" content="#0e5c2e">
+<link rel="manifest" href="manifest.json">
+</head>
+<body>
+<header class="top"><div class="inner">
+  <div class="ball" aria-hidden="true">8</div>
+  <div><h1 id="club-name">FrameKhata</h1><div class="sub" id="club-sub">Snooker Club Manager</div></div>
+  <div class="topstats" id="topstats"></div>
+</div></header>
+<nav class="tabs" id="tabs" aria-label="Main"></nav>
+<main class="wrap" id="app"></main>
+<div id="modal-root"></div>
+<div id="toast-root"></div>
+<div id="print-area"></div>
+<script>
+"use strict";
+/* FrameKhata — offline snooker club counter. Data stays on this device
+   (localStorage) so the same page works on web and inside the Android app.
+   Backup Export/Import moves data between devices. */
+var LS_KEY = "framekhata_v1";
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){
+  return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+function rs(n){ n = Math.round(Number(n)||0);
+  return (n<0?"-Rs ":"Rs ") + Math.abs(n).toLocaleString("en-PK"); }
+function fmtFrames(f){ f = Number(f)||0;
+  var s = (Math.round(f*10)/10).toString().replace(/\.0$/,"");
+  return s; }
+function fmtTime(ts){ return new Date(ts).toLocaleTimeString("en-PK",{hour:"numeric",minute:"2-digit"}); }
+function fmtDate(ts){ return new Date(ts).toLocaleDateString("en-PK",{day:"numeric",month:"short",year:"numeric"}); }
+function fmtDT(ts){ return fmtDate(ts)+" · "+fmtTime(ts); }
+function elapsedText(start){ var m = Math.max(0,Math.floor((Date.now()-start)/60000));
+  if(m<60) return m+" min"; return Math.floor(m/60)+"h "+(m%60)+"m"; }
+function sameDay(ts, ref){ var a=new Date(ts), b=ref?new Date(ref):new Date();
+  return a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate(); }
+
+function defaultState(){
+  return {
+    settings:{
+      clubName:"FrameKhata Snooker Club",
+      tableCount:4,
+      tableNames:["Table 1","Table 2","Table 3","Table 4"],
+      tableRates:[null,null,null,null],
+      tableClosed:[false,false,false,false],
+      rates:{"15":150,"10":120,"6":100},
+      centuryRate:10,
+      doublesRate:"same",          /* same | double */
+      doublesFrames:"split",       /* split | captain */
+      bestOfMode:"fixed",          /* fixed | actual */
+      advanceOn:true,              /* winner minus may go below zero = advance */
+      billingRule:"loser",         /* loser | split */
+      offPeak:{enabled:false,from:"10:00",to:"16:00",percent:20},
+      canteen:[{name:"Tea",price:50,stock:null},{name:"Cold Drink",price:80,stock:null},{name:"Biscuits / Snacks",price:30,stock:null}],
+      lowStockThreshold:5,
+      staffPin:""
+    },
+    players:[], matches:[], ledger:[], bills:[], expenses:[], shifts:[], audit:[], currentShift:null
+  };
+}
+var S;
+try{
+  var raw = localStorage.getItem(LS_KEY);
+  S = raw ? JSON.parse(raw) : defaultState();
+  if(!S.settings || !Array.isArray(S.players)) S = defaultState();
+}catch(e){ S = defaultState(); }
+function normalizeState(st){
+  var d=defaultState();
+  if(!st.settings) st.settings=d.settings;
+  ["players","matches","ledger","bills","expenses","shifts","audit"].forEach(function(k){
+    if(!Array.isArray(st[k])) st[k]=[]; });
+  if(st.currentShift===undefined) st.currentShift=null;
+  if(st.settings.lowStockThreshold==null) st.settings.lowStockThreshold=5;
+  if(!Array.isArray(st.settings.canteen)) st.settings.canteen=d.settings.canteen;
+  st.settings.canteen.forEach(function(c){ if(c.stock===undefined) c.stock=null; });
+  if(!st.settings.offPeak) st.settings.offPeak=d.settings.offPeak;
+  return st;
+}
+normalizeState(S);
+function save(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(S)); }catch(e){} }
+/* Saved data from the earlier version may hold the old default canteen name;
+   rename just that default so it also shows in English. */
+try{
+  (S.settings.canteen||[]).forEach(function(c){ if(c.name==="Chai") c.name="Tea"; });
+  (S.matches||[]).forEach(function(m){ (m.canteen||[]).forEach(function(c){ if(c.name==="Chai") c.name="Tea"; }); });
+  (S.bills||[]).forEach(function(b){ (b.canteen||[]).forEach(function(c){ if(c.name==="Chai") c.name="Tea"; }); });
+}catch(e){}
+save();
+
+var ui = { screen:"tables", playerId:null, search:"", settingsUnlocked:false, reportDate:null,
+  reportPreset:"today", reportFrom:null, reportTo:null };
+var lastSettlementText="";
+var confirmCb = null;
+
+function playerById(id){ for(var i=0;i<S.players.length;i++) if(S.players[i].id===id) return S.players[i]; return null; }
+function playerName(id){ var p=playerById(id); return p?p.name:"(deleted)"; }
+function teamNames(ids){ return ids.map(playerName).join(" + "); }
+function balance(playerId){
+  var f=0,a=0;
+  S.ledger.forEach(function(e){ if(e.playerId===playerId){ f+=Number(e.frames)||0; a+=Number(e.amount)||0; } });
+  return {frames:Math.round(f*100)/100, amount:Math.round(a)};
+}
+function activeMatchOnTable(t){ for(var i=0;i<S.matches.length;i++) if(S.matches[i].table===t) return S.matches[i]; return null; }
+function matchOfPlayer(pid){ for(var i=0;i<S.matches.length;i++){
+  var m=S.matches[i]; if(m.teamA.indexOf(pid)>=0||m.teamB.indexOf(pid)>=0) return m; } return null; }
+function tableName(t){ return S.settings.tableNames[t] || ("Table "+(t+1)); }
+function currentStaff(){ return S.currentShift&&S.currentShift.staff?S.currentShift.staff:"Counter"; }
+function audit(action,details){
+  if(!Array.isArray(S.audit)) S.audit=[];
+  S.audit.push({id:uid(),ts:Date.now(),action:action,details:String(details||""),by:currentStaff()});
+  if(S.audit.length>500) S.audit=S.audit.slice(S.audit.length-500);
+}
+function openShiftId(){ return S.currentShift?S.currentShift.id:null; }
+function isIncome(e){ return e.type==="payment"||e.type==="pack"; }
+function incomeOf(e){ return isIncome(e)?-(Number(e.amount)||0):0; }
+function canteenItemByName(name){
+  for(var i=0;i<S.settings.canteen.length;i++) if(S.settings.canteen[i].name===name) return S.settings.canteen[i];
+  return null;
+}
+function stockBadge(item){
+  if(!item||item.stock==null) return '<span class="badge b-ok">Stock: unlimited</span>';
+  if(item.stock<=0) return '<span class="badge b-out">Out of stock</span>';
+  if(item.stock<=(Number(S.settings.lowStockThreshold)||5))
+    return '<span class="badge b-low">Low stock: '+item.stock+' left</span>';
+  return '<span class="badge b-ok">Stock: '+item.stock+'</span>';
+}
+function restoreCanteenStock(canteen){
+  (canteen||[]).forEach(function(c){
+    var item=canteenItemByName(c.stockItem||c.name);
+    if(item&&item.stock!=null) item.stock+=Number(c.qty)||0;
+  });
+}
+
+function offPeakActive(now){
+  var o=S.settings.offPeak; if(!o.enabled) return false;
+  now = now||new Date();
+  var cur = now.getHours()*60+now.getMinutes();
+  function mins(s){ var p=String(s||"0:0").split(":"); return (+p[0])*60+(+p[1]||0); }
+  var f=mins(o.from), t=mins(o.to);
+  if(f===t) return false;
+  return f<t ? (cur>=f&&cur<t) : (cur>=f||cur<t);
+}
+function frameRateFor(table, ball, doubles){
+  var base = S.settings.tableRates[table];
+  if(base==null || base==="") base = S.settings.rates[String(ball)] || 150;
+  base = Number(base)||0;
+  if(doubles && S.settings.doublesRate==="double") base = base*2;
+  if(offPeakActive()) base = Math.round(base*(1-(Number(S.settings.offPeak.percent)||0)/100));
+  return base;
+}
+/* CORE RULES
+   Normal Frames: any number of frames; at checkout EACH player pays for
+   the frames HE LOST (frames won by the opponent) x frame rate.
+   No winner-minus / advance posting in normal mode.
+   Best-of: loser +(n+1)/2 frames, winner -(n-1)/2 frames (fixed rule).
+   Single frame = best of 1: loser +1, winner -0. Score does not matter. */
+function bestOfFrames(n, winnerScore, loserScore){
+  if(S.settings.bestOfMode==="actual" && n>1){
+    return {loserPlus:winnerScore, winnerMinus:loserScore};
+  }
+  return {loserPlus:(n+1)/2, winnerMinus:(n-1)/2};
+}
+function matchLabel(m){
+  if(m.type==="century") return "Century / Time";
+  if(m.type==="normal") return "Normal Frames";
+  if(m.n===1) return "Single Frame";
+  return "Best of "+m.n;
+}
+function isFrameMatch(m){ return m.type==="bo"||m.type==="normal"; }
+function toast(msg){
+  var r=document.getElementById("toast-root");
+  r.innerHTML='<div class="toast">'+esc(msg)+'</div>';
+  setTimeout(function(){ r.innerHTML=""; }, 3200);
+}
+/* ---------- header / nav ---------- */
+function todayIncome(){
+  var total=0;
+  S.ledger.forEach(function(e){ if(isIncome(e)&&sameDay(e.ts)) total+=incomeOf(e); });
+  return total;
+}
+function renderChrome(){
+  document.getElementById("club-name").textContent = S.settings.clubName || "FrameKhata";
+  document.getElementById("club-sub").textContent =
+    "Snooker Club Manager · "+fmtDate(Date.now())+(offPeakActive()?" · Off-peak rate ON":"");
+  var playing=S.matches.length, free=0;
+  for(var t=0;t<S.settings.tableCount;t++) if(!activeMatchOnTable(t)&&!S.settings.tableClosed[t]) free++;
+  document.getElementById("topstats").innerHTML =
+    '<span class="chip">Playing: '+playing+'</span><span class="chip">Free: '+free+
+    '</span><span class="chip">Income today: '+rs(todayIncome())+'</span>';
+  var tabs=[["tables","🎱","Tables"],["players","👥","Players"],["reports","📊","Reports"],["audit","📜","Audit"],["settings","⚙️","Settings"]];
+  document.getElementById("tabs").innerHTML = tabs.map(function(t){
+    return '<button data-action="nav" data-screen="'+t[0]+'" class="'+(ui.screen===t[0]?"active":"")+
+      '"><span class="ic">'+t[1]+'</span>'+t[2]+'</button>';
+  }).join("");
+}
+function render(){
+  renderChrome();
+  var app=document.getElementById("app");
+  if(ui.screen==="tables") app.innerHTML=viewTables();
+  else if(ui.screen==="players") app.innerHTML= ui.playerId?viewPlayerDetail():viewPlayers();
+  else if(ui.screen==="reports") app.innerHTML=viewReports();
+  else if(ui.screen==="audit") app.innerHTML=viewAudit();
+  else if(ui.screen==="settings") app.innerHTML=viewSettings();
+  window.scrollTo(0,0);
+}
+/* Account notes saved by the earlier version used non-English words;
+   translate those known phrases for display so history is English too.
+   The saved data itself is not changed. */
+function legacyNote(note){
+  if(!note) return note;
+  return String(note)
+    .replace(" adhoora —"," unfinished —")
+    .replace(" haara "," lost ")
+    .replace(" jeeta "," won ")
+    .replace(" — minus frame"," — frames deducted")
+    .replace(" (advance band hai, khata zero par ruka)"," (advance is off, account stopped at zero)")
+    .replace("Discount / رعایت","Discount")
+    .replace(/Chai ×/g,"Tea ×");
+}
+function balanceBadge(b){
+  if(b.frames>0||b.amount>0) return '<span class="badge b-owe">Balance due: '+fmtFrames(b.frames)+' frames · '+rs(b.amount)+'</span>';
+  if(b.frames<0||b.amount<0) return '<span class="badge b-adv">Advance: '+fmtFrames(Math.abs(b.frames))+' frames · '+rs(Math.abs(b.amount))+'</span>';
+  return '<span class="badge b-clear">Account clear</span>';
+}
+
+/* ---------- dashboard / live tables ---------- */
+function matchSoFar(m){
+  if(m.type==="century"){
+    var mins=Math.max(1,Math.ceil((Date.now()-m.start)/60000));
+    return rs(mins*m.centuryRate)+" ("+mins+" min)";
+  }
+  if(m.type==="normal"){
+    return "Each player pays frames he lost · "+teamNames(m.teamA)+" lost "+m.scoreB+
+      ", "+teamNames(m.teamB)+" lost "+m.scoreA;
+  }
+  var need=Math.ceil(m.n/2);
+  var lead=Math.max(m.scoreA,m.scoreB);
+  return "First to "+need+" frames wins"+(lead?" · leading: "+(m.scoreA>m.scoreB?teamNames(m.teamA):m.scoreB>m.scoreA?teamNames(m.teamB):"level"):"");
+}
+function viewTables(){
+  var html='<h2 class="section-title">Live Tables <span class="muted small">— tap a free table to start a match</span></h2>';
+  if(S.players.length===0){
+    html+='<div class="notice" style="margin-bottom:14px"><strong>Getting started:</strong> first add players in Players, '+
+      'then tap a free table to start a match. Rates can be changed in Settings '+
+      '(default frame '+rs(S.settings.rates["15"])+', century '+rs(S.settings.centuryRate)+'/min).</div>';
+  }
+  var lowItems=S.settings.canteen.filter(function(c){
+    return c.stock!=null&&c.stock<=(Number(S.settings.lowStockThreshold)||5); });
+  if(lowItems.length){
+    html+='<div class="notice" style="margin-bottom:14px"><strong>Canteen stock alert:</strong> '+
+      lowItems.map(function(c){return esc(c.name)+" — "+(c.stock<=0?"out of stock":c.stock+" left");}).join(" · ")+
+      '. Update stock in Settings.</div>';
+  }
+  html+='<div class="grid tables-grid">';
+  for(var t=0;t<S.settings.tableCount;t++){
+    var m=activeMatchOnTable(t), closed=S.settings.tableClosed[t];
+    if(m){
+      var finished=m.status==="finished";
+      html+='<div class="card table-card playing"><div class="row spread"><strong>'+esc(tableName(t))+'</strong>'+
+        '<span class="badge b-play">'+(finished?"Winning score reached — checkout pending":"Match in progress")+'</span></div>'+
+        '<div class="vs"><div class="side"><div class="name">'+esc(teamNames(m.teamA))+'</div>'+
+        '<div class="score">'+(m.type==="century"?"—":m.scoreA)+'</div></div>'+
+        '<div class="mid">VS<br>'+esc(matchLabel(m))+(m.type==="century"?"":"<br>"+m.ball+" ball")+'</div>'+
+        '<div class="side"><div class="name">'+esc(teamNames(m.teamB))+'</div>'+
+        '<div class="score">'+(m.type==="century"?"—":m.scoreB)+'</div></div></div>'+
+        '<div class="small muted">In: '+fmtTime(m.start)+' · <span data-elapsed="'+m.start+'">'+elapsedText(m.start)+'</span>'+
+        ' · Rate: '+(m.type==="century"?rs(m.centuryRate)+"/min":rs(m.rate)+"/frame")+'</div>'+
+        (isFrameMatch(m)?'<div class="small" style="margin-top:4px"><strong>Score: '+esc(teamNames(m.teamA))+' '+m.scoreA+' - '+m.scoreB+' '+esc(teamNames(m.teamB))+'</strong>'+
+        (finished||m.type==="normal"?' · you can still add or correct scores until checkout':"")+'</div>':"")+
+        '<div class="small" style="margin-top:4px">'+esc(matchSoFar(m))+
+        (m.canteen.length?' · Canteen: '+rs(m.canteen.reduce(function(s,c){return s+c.price*c.qty;},0)):"")+'</div>'+
+        '<div class="btnrow"><button class="btn primary" data-action="open-match" data-id="'+m.id+'">🎱 Add Score</button>'+
+        '<button class="btn gold" data-action="checkout" data-id="'+m.id+'">💵 Checkout / Bill</button></div>'+
+        '<div class="btnrow" style="margin-top:9px"><button class="btn canteen block" data-action="add-canteen" data-id="'+m.id+'">☕ Canteen Order</button></div></div>';
+    }else if(closed){
+      html+='<div class="card table-card closed"><div class="row spread"><strong>'+esc(tableName(t))+'</strong>'+
+        '<span class="badge b-closed">Closed (maintenance)</span></div>'+
+        '<p class="muted small">This table is closed. You can open it from Settings.</p>'+
+        '<div class="btnrow"><button class="btn" data-action="toggle-closed" data-table="'+t+'">Open table</button></div></div>';
+    }else{
+      html+='<div class="card table-card"><div class="row spread"><strong>'+esc(tableName(t))+'</strong>'+
+        '<span class="badge b-free">Free</span></div>'+
+        '<p class="muted small">Frame rate: '+rs(frameRateFor(t,15,false))+' (15 ball) · Century '+rs(S.settings.centuryRate)+'/min</p>'+
+        '<div class="btnrow"><button class="btn primary" data-action="start-match" data-table="'+t+'">▶ Start match</button>'+
+        '<button class="btn sm" data-action="toggle-closed" data-table="'+t+'" style="flex:0 0 auto">Close table</button></div></div>';
+    }
+  }
+  html+='</div>';
+  var dueList=S.players.map(function(p){return {p:p,b:balance(p.id)};})
+    .filter(function(x){return x.b.amount>0;}).sort(function(a,b){return b.b.amount-a.b.amount;});
+  if(dueList.length){
+    html+='<h2 class="section-title">Players with balance due</h2><div class="card">';
+    dueList.slice(0,8).forEach(function(x){
+      html+='<div class="listitem"><div class="avatar">'+esc(x.p.name.charAt(0).toUpperCase())+'</div>'+
+        '<div style="flex:1;min-width:0"><strong>'+esc(x.p.name)+'</strong><div class="small muted">'+
+        fmtFrames(x.b.frames)+' frames remaining</div></div><strong class="pos">'+rs(x.b.amount)+'</strong>'+
+        '<button class="btn sm" data-action="open-player" data-id="'+x.p.id+'">Account</button></div>';
+    });
+    html+='</div>';
+  }
+  return html;
+}
+
+/* ---------- players ---------- */
+function viewPlayers(){
+  var q=ui.search.trim().toLowerCase();
+  var list=S.players.filter(function(p){
+    return !q || p.name.toLowerCase().indexOf(q)>=0 || (p.phone||"").indexOf(q)>=0;
+  }).sort(function(a,b){return a.name.localeCompare(b.name);});
+  var html='<h2 class="section-title">Players</h2>'+
+    '<div class="searchbar"><span>🔎</span><input type="text" id="player-search" placeholder="Search by name or mobile number…" value="'+esc(ui.search)+'"></div>'+
+    '<div class="btnrow" style="margin:0 0 14px"><button class="btn primary" data-action="add-player">＋ Add new player</button></div>';
+  if(S.players.length===0){
+    html+='<div class="card empty"><span class="ic">👥</span>No players yet.<br>Add the first player with the button above — only the name is required, the mobile number is optional.</div>';
+    return html;
+  }
+  if(list.length===0) html+='<div class="card empty">No player found for this search.</div>';
+  html+='<div class="card">';
+  list.forEach(function(p){
+    var b=balance(p.id), m=matchOfPlayer(p.id);
+    html+='<div class="listitem"><div class="avatar">'+esc(p.name.charAt(0).toUpperCase())+'</div>'+
+      '<div style="flex:1;min-width:0"><strong>'+esc(p.name)+'</strong>'+
+      (m?' <span class="badge b-play">'+'Playing on '+esc(tableName(m.table))+'</span>':"")+
+      '<div class="small muted">'+esc(p.phone||"No mobile number")+'</div>'+
+      '<div style="margin-top:5px">'+balanceBadge(b)+'</div></div>'+
+      '<button class="btn sm" data-action="open-player" data-id="'+p.id+'">View account</button></div>';
+  });
+  html+='</div>';
+  return html;
+}
+function viewPlayerDetail(){
+  var p=playerById(ui.playerId);
+  if(!p){ ui.playerId=null; return viewPlayers(); }
+  var b=balance(p.id), m=matchOfPlayer(p.id);
+  var entries=S.ledger.filter(function(e){return e.playerId===p.id;})
+    .sort(function(a,b2){return b2.ts-a.ts;});
+  var html='<button class="btn sm" data-action="back-players">← Players</button>'+
+    '<div class="card" style="margin-top:12px"><div class="row"><div class="avatar" style="width:56px;height:56px;font-size:24px">'+
+    esc(p.name.charAt(0).toUpperCase())+'</div><div style="flex:1;min-width:0"><h2>'+esc(p.name)+'</h2>'+
+    '<div class="muted small">'+esc(p.phone||"No mobile number")+' · Added: '+fmtDate(p.createdAt)+'</div>'+
+    (m?'<div style="margin-top:5px"><span class="badge b-play">'+'Playing on '+esc(tableName(m.table))+' — '+esc(matchLabel(m))+'</span></div>':"")+
+    '</div></div>'+
+    '<div class="statgrid" style="margin-top:16px">'+
+    '<div class="stat"><div class="k">'+(b.frames<0?"Advance frame":"Frames remaining")+'</div><div class="v">'+fmtFrames(Math.abs(b.frames))+'</div></div>'+
+    '<div class="stat"><div class="k">'+(b.amount<0?"Advance amount":"Amount due (credit)")+'</div><div class="v">'+rs(Math.abs(b.amount))+'</div></div>'+
+    '</div><div style="margin-top:10px">'+balanceBadge(b)+'</div>'+
+    '<div class="btnrow"><button class="btn primary" data-action="settle-player" data-id="'+p.id+'">🧾 Settle all</button>'+
+    '<button class="btn gold" data-action="sell-pack" data-id="'+p.id+'">🎟 Sell frame pack</button>'+
+    '<button class="btn" data-action="record-payment" data-id="'+p.id+'">💵 Take payment</button>'+
+    (p.phone?'<a class="btn" target="_blank" rel="noopener" href="'+waLink(p.phone, reminderText(p,b))+'">WhatsApp reminder</a>':"")+
+    '<button class="btn" data-action="edit-player" data-id="'+p.id+'">Edit</button></div></div>';
+  html+='<h2 class="section-title">Account history</h2>';
+  if(entries.length===0){
+    html+='<div class="card empty">No entries yet. Frames will appear here when a match ends.</div>';
+  }else{
+    html+='<div class="card" style="padding:6px 12px;overflow-x:auto"><table class="led"><thead><tr>'+
+      '<th>Date</th><th>Details</th><th class="num">Frames</th><th class="num">Amount</th></tr></thead><tbody>';
+    entries.forEach(function(e){
+      html+='<tr><td style="white-space:nowrap">'+fmtDT(e.ts)+'</td><td>'+
+        (e.type==="pack"?'<span class="badge b-adv">Pack bought</span> ':
+         e.type==="advance-used"?'<span class="badge b-low">Advance used</span> ':
+         e.type==="advance-restored"?'<span class="badge b-adv">Advance restored</span> ':
+         e.type==="settlement"?'<span class="badge b-clear">Settlement</span> ':"")+
+        esc(legacyNote(e.note)||e.type)+
+        (e.rate?' <span class="muted tiny">('+rs(e.rate)+'/frame)</span>':"")+
+        (e.method?' <span class="muted tiny">· '+esc(e.method)+'</span>':"")+'</td>'+
+        '<td class="num '+(e.frames>0?"pos":e.frames<0?"neg":"")+'">'+(e.frames?(e.frames>0?"+":"")+fmtFrames(e.frames):"—")+'</td>'+
+        '<td class="num '+(e.amount>0?"pos":e.amount<0?"neg":"")+'">'+(e.amount?(e.amount>0?"+":"")+rs(e.amount):"—")+'</td></tr>';
+    });
+    html+='</tbody></table></div><p class="small muted">+ frames/amount = added to the player account (balance due). − = payment, or frames deducted for a win / advance.</p>';
+  }
+  return html;
+}
+function reminderText(p,b){
+  return "Hello "+p.name+", this is a reminder from "+S.settings.clubName+": "+
+    "your account has "+fmtFrames(b.frames)+" frames ("+rs(b.amount)+") remaining. Thank you!";
+}
+function waLink(phone,text){
+  var d=String(phone||"").replace(/\D/g,"");
+  if(d.indexOf("0")===0) d="92"+d.slice(1);
+  else if(d.length===10) d="92"+d;
+  return "https://wa.me/"+(d||"")+"?text="+encodeURIComponent(text);
+}
+/* ---------- modal helpers ---------- */
+function openSheet(html){
+  document.getElementById("modal-root").innerHTML =
+    '<div class="overlay" data-action="overlay"><div class="sheet" role="dialog" aria-modal="true">'+html+'</div></div>';
+}
+function closeSheet(){ document.getElementById("modal-root").innerHTML=""; }
+function sheetHead(title, sub){
+  return '<div class="row"><div><h2>'+esc(title)+'</h2>'+(sub?'<div class="muted small">'+esc(sub)+'</div>':"")+
+    '</div><button class="iconbtn close" data-action="close-sheet" aria-label="Close">✕</button></div>';
+}
+function confirmSheet(title, body, yesLabel, cb, danger){
+  confirmCb=cb;
+  openSheet(sheetHead(title)+'<p style="line-height:1.55">'+body+'</p>'+
+    '<div class="btnrow"><button class="btn" data-action="close-sheet">No, go back</button>'+
+    '<button class="btn '+(danger?"danger":"primary")+'" data-action="confirm-yes">'+esc(yesLabel)+'</button></div>');
+}
+function val(id){ var el=document.getElementById(id); return el?el.value.trim():""; }
+function numVal(id){ return Number(val(id))||0; }
+
+/* ---------- player add / edit / payment ---------- */
+function playerForm(p){
+  openSheet(sheetHead(p?"Edit player":"New player", "Only the name is required, the mobile number is optional")+
+    '<label class="f" for="pf-name">Name *</label><input type="text" id="pf-name" value="'+esc(p?p.name:"")+'" placeholder="Example: Ahmed" autocomplete="off">'+
+    '<label class="f" for="pf-phone">Mobile number (for WhatsApp)</label><input type="tel" id="pf-phone" value="'+esc(p?p.phone||"":"")+'" placeholder="03XX-XXXXXXX" autocomplete="off">'+
+    '<div id="pf-err" class="small" style="color:var(--red);margin-top:8px"></div>'+
+    '<div class="btnrow"><button class="btn" data-action="close-sheet">Cancel</button>'+
+    '<button class="btn primary" data-action="save-player" data-id="'+(p?p.id:"")+'">Save</button></div>'+
+    (p?'<div class="btnrow"><button class="btn danger" data-action="delete-player" data-id="'+p.id+'">Delete player</button></div>':""));
+  setTimeout(function(){ var el=document.getElementById("pf-name"); if(el) el.focus(); },50);
+}
+function savePlayer(id){
+  var name=val("pf-name"), phone=val("pf-phone");
+  var err=document.getElementById("pf-err");
+  if(!name){ err.textContent="Name is required."; return; }
+  if(phone){
+    var dup=S.players.filter(function(p){ return p.id!==id && p.phone &&
+      p.phone.replace(/\D/g,"")===phone.replace(/\D/g,""); })[0];
+    if(dup){ err.textContent="This mobile number is already saved for "+dup.name+". Please use that account."; return; }
+  }
+  if(id){ var p=playerById(id); var oldName=p.name; p.name=name; p.phone=phone;
+    audit("Player edited", oldName+" → "+name+(phone?" · "+phone:"")); toast("Player updated"); }
+  else{
+    var np={id:uid(),name:name,phone:phone,createdAt:Date.now()};
+    S.players.push(np); audit("Player added", name+(phone?" · "+phone:"")); toast(name+" added");
+    if(window._afterAddPlayer){ var cb=window._afterAddPlayer; window._afterAddPlayer=null; save(); closeSheet(); cb(np); return; }
+  }
+  save(); closeSheet(); render();
+}
+function paymentForm(pid){
+  var p=playerById(pid), b=balance(pid);
+  openSheet(sheetHead("Take payment — "+p.name,
+      "Remaining: "+fmtFrames(b.frames)+" frames · "+rs(b.amount))+
+    '<label class="f" for="pay-amount">Amount (Rs) *</label><input type="number" id="pay-amount" min="0" inputmode="numeric" value="'+(b.amount>0?b.amount:"")+'">'+
+    '<label class="f" for="pay-method">Method</label><select id="pay-method">'+
+    ["Cash","JazzCash","Easypaisa","Bank"].map(function(x){return "<option>"+x+"</option>";}).join("")+'</select>'+
+    '<label class="f" for="pay-rate">Rate to clear frames (Rs/frame)</label>'+
+    '<input type="number" id="pay-rate" min="1" inputmode="numeric" value="'+S.settings.rates["15"]+'">'+
+    '<div class="switchrow"><div><div class="t">Also clear frames</div>'+
+    '<div class="d">Frames will reduce according to the amount. Turn this off if the payment is only for canteen items.</div></div>'+
+    '<label class="switch"><input type="checkbox" id="pay-clear" '+(b.frames>0?"checked":"")+'><span class="track"></span></label></div>'+
+    '<label class="f" for="pay-note">Note (optional)</label><input type="text" id="pay-note" placeholder="Example: old balance">'+
+    '<div id="pay-err" class="small" style="color:var(--red);margin-top:8px"></div>'+
+    '<div class="btnrow"><button class="btn" data-action="close-sheet">Cancel</button>'+
+    '<button class="btn primary" data-action="save-payment" data-id="'+pid+'">Save payment</button></div>');
+}
+function savePayment(pid){
+  var amount=numVal("pay-amount"), method=val("pay-method"), rate=numVal("pay-rate")||S.settings.rates["15"];
+  var clear=document.getElementById("pay-clear").checked, note=val("pay-note");
+  if(amount<=0){ document.getElementById("pay-err").textContent="Please enter a valid amount."; return; }
+  S.ledger.push({id:uid(),ts:Date.now(),playerId:pid,type:"payment",
+    frames:clear?-(amount/rate):0, amount:-amount, rate:clear?rate:null, method:method,
+    table:null, shiftId:openShiftId(), note:"Payment ("+method+")"+(note?" — "+note:"")});
+  audit("Payment recorded", playerName(pid)+" paid "+rs(amount)+" ("+method+")"+(note?" — "+note:""));
+  save(); closeSheet(); render();
+  var b=balance(pid);
+  toast("Payment received. Remaining: "+fmtFrames(b.frames)+" frames · "+rs(b.amount));
+}
+
+/* ---------- start match ---------- */
+var startSel=null;
+function startMatchForm(table){
+  if(S.players.length<2){
+    confirmSheet("Add players first",
+      "A match needs at least 2 players. You have "+S.players.length+" player(s) so far. Add players first, then start a match on a table.",
+      "Add player", function(){ ui.screen="players"; ui.playerId=null; render(); playerForm(null); });
+    return;
+  }
+  startSel={table:table,type:"bo",n:3,ball:15,doubles:false};
+  renderStartForm();
+}
+function playerOptions(selected, exclude){
+  return '<option value="">— Select player —</option>'+S.players.slice()
+    .sort(function(a,b){return a.name.localeCompare(b.name);})
+    .map(function(p){ var b=balance(p.id);
+      return '<option value="'+p.id+'"'+(p.id===selected?" selected":"")+(p.id===exclude?" disabled":"")+'>'+
+        esc(p.name)+(b.frames>0?" ("+fmtFrames(b.frames)+" frames due)":b.frames<0?" ("+fmtFrames(Math.abs(b.frames))+" advance)":"")+'</option>';
+    }).join("");
+}
+function renderStartForm(keep){
+  var s=startSel;
+  var prev=keep?{a:val("sm-a"),b:val("sm-b"),a2:val("sm-a2"),b2:val("sm-b2")}:{a:"",b:"",a2:"",b2:""};
+  var rate=frameRateFor(s.table,s.ball,s.doubles);
+  var types=[[1,"Single Frame"],[3,"Best of 3"],[5,"Best of 5"],[7,"Best of 7"],[9,"Best of 9"],[11,"Best of 11"]];
+  var rule = s.type==="century"
+    ? "Century: charged by time at "+rs(S.settings.centuryRate)+"/min. No frames will be added to any account."
+    : s.type==="normal"
+    ? "Normal Frames rule: play <strong>any number of frames</strong>. At checkout <strong>each player pays for the frames he lost</strong> "+
+      "(frames won by the opponent) × "+rs(rate)+"/frame. Example: score 4-3 — the 4-frame player pays 3 frames, the 3-frame player pays 4 frames. "+
+      "No winner advance is added."+(s.doubles?" In doubles, each team shares its lost frames "+(S.settings.doublesFrames==="captain"?"(all on the captain)":"(half and half)")+".":"")+
+      " The rate will be locked."
+    : (function(){ var f=bestOfFrames(s.n,Math.ceil(s.n/2),0);
+        var lp=f.loserPlus, wm=f.winnerMinus;
+        if(S.settings.billingRule==="split"){ lp=lp/2; wm=wm/2; }
+        return "Best-of rule: the loser gets <strong>+"+fmtFrames(lp)+" frames</strong>, the winner gets <strong>−"+fmtFrames(wm)+
+          " frames</strong> (the same calculation whether the score is 2-0 or 2-1). The rate of "+rs(rate)+"/frame will be locked."; })();
+  openSheet(sheetHead("Start match — "+tableName(s.table), offPeakActive()?"Off-peak / student rate is active":"")+
+    '<div class="chips" style="margin-top:12px">'+
+    '<button class="chipbtn'+(!s.doubles?" sel":"")+'" data-action="sm-doubles" data-v="0">Singles (1 vs 1)</button>'+
+    '<button class="chipbtn'+(s.doubles?" sel":"")+'" data-action="sm-doubles" data-v="1">Doubles (2 vs 2)</button></div>'+
+    '<label class="f" for="sm-a">Player A'+(s.doubles?" (captain)":"")+'</label><select id="sm-a">'+playerOptions(prev.a,prev.b)+'</select>'+
+    (s.doubles?'<label class="f" for="sm-a2">Player A2 (partner)</label><select id="sm-a2">'+playerOptions(prev.a2,"")+'</select>':"")+
+    '<label class="f" for="sm-b">Player B'+(s.doubles?" (captain)":"")+'</label><select id="sm-b">'+playerOptions(prev.b,prev.a)+'</select>'+
+    (s.doubles?'<label class="f" for="sm-b2">Player B2 (partner)</label><select id="sm-b2">'+playerOptions(prev.b2,"")+'</select>':"")+
+    '<div class="btnrow"><button class="btn sm" data-action="sm-add-player">＋ Add a new player here</button></div>'+
+    '<label class="f">Match type</label><div class="chips">'+
+    '<button class="chipbtn'+(s.type==="normal"?" sel":"")+'" data-action="sm-normal">Normal Frames</button>'+
+    types.map(function(t){return '<button class="chipbtn'+(s.type==="bo"&&s.n===t[0]?" sel":"")+'" data-action="sm-type" data-n="'+t[0]+'">'+t[1]+'</button>';}).join("")+
+    '<button class="chipbtn'+(s.type==="century"?" sel":"")+'" data-action="sm-century">Century / Time</button></div>'+
+    '<p class="small muted" style="margin:8px 0 0">Normal Frames = any number of frames, each player pays frames he lost. Best-of = fixed loser/winner rule.</p>'+
+    (s.type!=="century"?'<label class="f">Ball</label><div class="chips">'+
+      [15,10,6].map(function(b){return '<button class="chipbtn'+(s.ball===b?" sel":"")+'" data-action="sm-ball" data-b="'+b+'">'+b+' ball · '+rs(frameRateFor(s.table,b,s.doubles))+'</button>';}).join("")+'</div>':"")+
+    '<div class="notice" style="margin-top:16px">'+rule+'</div>'+
+    '<div id="sm-err" class="small" style="color:var(--red);margin-top:8px"></div>'+
+    '<div class="btnrow sheet-foot"><button class="btn" data-action="close-sheet">Cancel</button>'+
+    '<button class="btn primary" data-action="sm-start">▶ Start match</button></div>');
+}
+function doStartMatch(){
+  var s=startSel, a=val("sm-a"), b=val("sm-b");
+  var a2=s.doubles?val("sm-a2"):"", b2=s.doubles?val("sm-b2"):"";
+  var err=document.getElementById("sm-err");
+  var ids=[a,b].concat(s.doubles?[a2,b2]:[]);
+  if(ids.some(function(x){return !x;})){ err.textContent="Please select all players."; return; }
+  if(new Set(ids).size!==ids.length){ err.textContent="The same player cannot be selected twice."; return; }
+  var busy=ids.filter(function(id){ var mm=matchOfPlayer(id); return mm&&mm.status!=="finished"; });
+  if(busy.length){ err.textContent=playerName(busy[0])+" is already playing."; return; }
+  var m={id:uid(),table:s.table,type:s.type,n:s.type==="bo"?s.n:0,ball:s.ball,
+    doubles:s.doubles,teamA:s.doubles?[a,a2]:[a],teamB:s.doubles?[b,b2]:[b],
+    scoreA:0,scoreB:0,log:[],start:Date.now(),canteen:[],status:"playing",winnerSide:null,custom:null};
+  m.rate=frameRateFor(s.table,s.ball,s.doubles);
+  m.centuryRate=S.settings.centuryRate;
+  S.matches.push(m); save(); closeSheet(); render();
+  toast("Match started on "+tableName(s.table)+": "+teamNames(m.teamA)+" vs "+teamNames(m.teamB));
+  openMatch(m.id);
+}
+
+/* ---------- live match / scoring ---------- */
+function matchById(id){ for(var i=0;i<S.matches.length;i++) if(S.matches[i].id===id) return S.matches[i]; return null; }
+function openMatch(id){
+  var m=matchById(id); if(!m) return;
+  var finished=m.status==="finished";
+  var canteenTotal=m.canteen.reduce(function(s,c){return s+c.price*c.qty;},0);
+  var head=sheetHead(tableName(m.table)+" — "+matchLabel(m)+(isFrameMatch(m)?" · "+m.ball+" ball":""),
+    "In: "+fmtTime(m.start)+" · elapsed "+elapsedText(m.start)+" · Rate "+
+    (m.type==="century"?rs(m.centuryRate)+"/min":rs(m.rate)+"/frame"));
+  var body="";
+  if(m.type==="century"){
+    var mins=Math.max(1,Math.ceil((Date.now()-m.start)/60000));
+    body='<div class="card" style="text-align:center;margin-top:14px"><div class="muted small">Bill so far</div>'+
+      '<div class="big" style="font-size:36px">'+rs(mins*m.centuryRate)+'</div>'+
+      '<div class="muted small">'+mins+' min × '+rs(m.centuryRate)+'/min · '+esc(teamNames(m.teamA))+' vs '+esc(teamNames(m.teamB))+'</div></div>';
+  }else if(m.type==="normal"){
+    body='<p class="muted small" style="margin:12px 0 0">Tap the player who won the frame. Play any number of frames — there is no winning target. '+
+      'At checkout <strong>each player pays for the frames he lost</strong> × '+rs(m.rate)+'. '+
+      'Scores can be added, undone or corrected right up to checkout — frames are posted to accounts only once, at checkout, from the final score.</p>'+
+      '<div class="small" style="margin-top:8px"><strong>Current score: '+esc(teamNames(m.teamA))+' '+m.scoreA+' - '+m.scoreB+' '+esc(teamNames(m.teamB))+'</strong></div>'+
+      '<div class="small" style="margin-top:4px">'+esc(teamNames(m.teamA))+' lost '+m.scoreB+' frame'+(m.scoreB===1?"":"s")+' ('+rs(m.scoreB*m.rate)+') · '+
+      esc(teamNames(m.teamB))+' lost '+m.scoreA+' frame'+(m.scoreA===1?"":"s")+' ('+rs(m.scoreA*m.rate)+')</div>'+
+      '<div class="scorebtns">'+
+      '<button class="scorebtn" data-action="frame-won" data-id="'+m.id+'" data-side="A">'+
+        esc(teamNames(m.teamA))+'<span class="s">'+m.scoreA+'</span><small>Won the frame — tap to add</small></button>'+
+      '<button class="scorebtn" data-action="frame-won" data-id="'+m.id+'" data-side="B">'+
+        esc(teamNames(m.teamB))+'<span class="s">'+m.scoreB+'</span><small>Won the frame — tap to add</small></button></div>'+
+      '<div class="btnrow" style="margin-top:0"><button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="A" '+(m.scoreA<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamA))+'</button>'+
+      '<button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="B" '+(m.scoreB<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamB))+'</button></div>'+
+      (m.log.length?'<p class="small muted">Frame history: '+esc(m.log.map(function(x,i){return (i+1)+". "+(x==="A"?teamNames(m.teamA):teamNames(m.teamB));}).join(" · "))+'</p>':"");
+  }else{
+    var need=Math.ceil(m.n/2);
+    body='<p class="muted small" style="margin:12px 0 0">Tap the player who won the frame. First to '+need+' frames wins the match. '+
+      'Scores can be added, undone or corrected right up to checkout — frames are posted to accounts only once, at checkout, from the final score.'+
+      (finished?" <strong>Winning score reached.</strong> You can still add or correct frames, or check out now.":"")+'</p>'+
+      '<div class="small" style="margin-top:8px"><strong>Current score: '+esc(teamNames(m.teamA))+' '+m.scoreA+' - '+m.scoreB+' '+esc(teamNames(m.teamB))+'</strong></div>'+
+      '<div class="scorebtns">'+
+      '<button class="scorebtn" data-action="frame-won" data-id="'+m.id+'" data-side="A">'+
+        esc(teamNames(m.teamA))+'<span class="s">'+m.scoreA+'</span><small>Won the frame — tap to add</small></button>'+
+      '<button class="scorebtn" data-action="frame-won" data-id="'+m.id+'" data-side="B">'+
+        esc(teamNames(m.teamB))+'<span class="s">'+m.scoreB+'</span><small>Won the frame — tap to add</small></button></div>'+
+      '<div class="btnrow" style="margin-top:0"><button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="A" '+(m.scoreA<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamA))+'</button>'+
+      '<button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="B" '+(m.scoreB<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamB))+'</button></div>'+
+      (m.log.length?'<p class="small muted">Frame history: '+esc(m.log.map(function(x,i){return (i+1)+". "+(x==="A"?teamNames(m.teamA):teamNames(m.teamB));}).join(" · "))+'</p>':"");
+  }
+  if(m.canteen.length){
+    body+='<div class="bill" style="margin-top:12px"><strong>Canteen</strong>'+
+      m.canteen.map(function(c){return '<div class="line"><span>'+esc(c.name)+' × '+c.qty+'</span><span>'+rs(c.price*c.qty)+'</span></div>';}).join("")+
+      '<div class="line total"><span>Canteen total</span><span>'+rs(canteenTotal)+'</span></div></div>';
+  }
+  body+='<div class="btnrow">'+
+    (isFrameMatch(m)&&m.log.length?'<button class="btn" data-action="undo-frame" data-id="'+m.id+'">↩ Undo last frame</button>':"")+
+    '<button class="btn" data-action="add-canteen" data-id="'+m.id+'">☕ Add canteen items</button></div>'+
+    '<div class="btnrow"><button class="btn" data-action="change-table" data-id="'+m.id+'">Change table</button>'+
+    '<button class="btn danger" data-action="cancel-match" data-id="'+m.id+'">Cancel match</button></div>'+
+    '<div class="btnrow sheet-foot"><button class="btn gold block" data-action="checkout" data-id="'+m.id+'">💵 Checkout / Make bill'+
+    (isFrameMatch(m)?" — final score "+m.scoreA+"-"+m.scoreB:"")+'</button></div>';
+  openSheet(head+body);
+}
+function updateMatchStatus(m){
+  if(m.type!=="bo") return;
+  var need=Math.ceil(m.n/2);
+  if(m.scoreA!==m.scoreB && Math.max(m.scoreA,m.scoreB)>=need){
+    m.status="finished"; m.winnerSide=m.scoreA>m.scoreB?"A":"B";
+  }else{ m.status="playing"; m.winnerSide=null; }
+}
+function frameWon(id,side){
+  var m=matchById(id); if(!m||!isFrameMatch(m)) return;
+  var wasFinished=m.status==="finished";
+  if(side==="A") m.scoreA++; else m.scoreB++;
+  m.log.push(side);
+  m.custom=null;               /* any early-checkout choice no longer applies */
+  updateMatchStatus(m);
+  save(); render(); openMatch(id);
+  if(m.status==="finished"&&!wasFinished){
+    var f=bestOfFrames(m.n,Math.max(m.scoreA,m.scoreB),Math.min(m.scoreA,m.scoreB));
+    toast("Winning score reached: "+teamNames(m.winnerSide==="A"?m.teamA:m.teamB)+" leads "+m.scoreA+"-"+m.scoreB+
+      ". You can still add, undo or correct scores until checkout. At checkout the loser gets +"+f.loserPlus+
+      " frames and the winner gets \u2212"+f.winnerMinus+" frames, posted once from the final score.");
+  }
+}
+function frameRemove(id,side){
+  var m=matchById(id); if(!m||!isFrameMatch(m)) return;
+  if(side==="A"){ if(m.scoreA<=0) return; m.scoreA--; }
+  else{ if(m.scoreB<=0) return; m.scoreB--; }
+  for(var i=m.log.length-1;i>=0;i--) if(m.log[i]===side){ m.log.splice(i,1); break; }
+  m.custom=null;
+  updateMatchStatus(m);
+  save(); render(); openMatch(id);
+  toast("Score corrected: "+teamNames(m.teamA)+" "+m.scoreA+" - "+m.scoreB+" "+teamNames(m.teamB));
+}
+function addCanteenForm(id){
+  var m=matchById(id); if(!m) return;
+  var total=m.canteen.reduce(function(x,c){return x+c.price*c.qty;},0);
+  openSheet(sheetHead("Canteen Order", tableName(m.table)+" — "+teamNames(m.teamA)+" vs "+teamNames(m.teamB)+
+      " · items go on this table's bill; stock deducts when added")+
+    '<div style="margin-top:10px">'+S.settings.canteen.map(function(c,i){
+      var inMatch=m.canteen.filter(function(x){return x.name===c.name;})[0];
+      var out=c.stock!=null&&c.stock<=0;
+      return '<div class="listitem"><div style="flex:1;min-width:0"><strong>'+esc(c.name)+'</strong>'+
+        '<div class="small muted">'+rs(c.price)+'</div><div style="margin-top:4px">'+stockBadge(c)+'</div></div>'+
+        '<button class="qtybtn" data-action="canteen-qty" data-id="'+id+'" data-i="'+i+'" data-d="-1" aria-label="Remove one">−</button>'+
+        '<strong style="min-width:34px;text-align:center">'+(inMatch?inMatch.qty:0)+'</strong>'+
+        '<button class="qtybtn" data-action="canteen-qty" data-id="'+id+'" data-i="'+i+'" data-d="1" '+(out?"disabled":"")+' aria-label="Add one">＋</button></div>';
+    }).join("")+'</div>'+
+    (m.canteen.length?'<div class="bill" style="margin-top:12px">'+
+      m.canteen.map(function(c){return '<div class="line"><span>'+esc(c.name)+' × '+c.qty+'</span><span>'+rs(c.price*c.qty)+'</span></div>';}).join("")+
+      '<div class="line total"><span>Canteen total on this table</span><span>'+rs(total)+'</span></div></div>':"")+
+    '<label class="f" for="can-custom-name">Custom item (no stock tracking)</label><div class="cols2">'+
+    '<input type="text" id="can-custom-name" placeholder="Item name"><input type="number" id="can-custom-price" placeholder="Price (Rs)" inputmode="numeric"></div>'+
+    '<div class="btnrow"><button class="btn" data-action="can-custom-add" data-id="'+id+'">Add custom item</button>'+
+    '<button class="btn" data-action="open-match" data-id="'+id+'">Back to match</button>'+
+    '<button class="btn primary" data-action="close-sheet">Done</button></div>');
+}
+function changeTableForm(id){
+  var m=matchById(id), free=[];
+  for(var t=0;t<S.settings.tableCount;t++)
+    if(t!==m.table&&!activeMatchOnTable(t)&&!S.settings.tableClosed[t]) free.push(t);
+  openSheet(sheetHead("Change table", "The match and bill will move to the new table")+
+    (free.length?'<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
+      free.map(function(t){return '<button class="btn" data-action="do-change-table" data-id="'+id+'" data-table="'+t+'">'+esc(tableName(t))+' (free)</button>';}).join("")+'</div>'
+      :'<p class="muted">No other table is free.</p>')+
+    '<div class="btnrow"><button class="btn" data-action="open-match" data-id="'+id+'">Back</button></div>');
+}
+function cancelMatchForm(id){
+  var m=matchById(id);
+  var played=m.type==="century"?Math.max(1,Math.ceil((Date.now()-m.start)/60000))+" min":(m.scoreA+m.scoreB)+" frames ("+m.scoreA+"-"+m.scoreB+")";
+  openSheet(sheetHead("Cancel this match?", tableName(m.table)+" · "+matchLabel(m)+" · played: "+played)+
+    '<p style="line-height:1.55">If you cancel, <strong>no frames will be added to any account</strong> and the table will become free.'+
+    ' If you want to bill for the frames already played, choose the other option.</p>'+
+    '<div class="btnrow"><button class="btn" data-action="open-match" data-id="'+id+'">Back</button>'+
+    '<button class="btn" data-action="cancel-bill-played" data-id="'+id+'">Bill for frames played</button>'+
+    '<button class="btn danger" data-action="cancel-no-charge" data-id="'+id+'">Cancel — no charge</button></div>');
+}
+/* ---------- checkout / billing ---------- */
+function distributeFrames(ids,total,sign,kind,note,rate,charges){
+  var shares;
+  if(ids.length>1 && S.settings.doublesFrames==="captain") shares=[total,0];
+  else shares=ids.map(function(){return total/ids.length;});
+  ids.forEach(function(pid,i){
+    if(!shares[i]) return; /* captain mode: partner share is 0 */
+    var delta=sign*shares[i];
+    if(delta<0 && !S.settings.advanceOn){
+      var bal=balance(pid).frames;
+      delta=-Math.min(Math.abs(delta),Math.max(0,bal));
+    }
+    if(delta===0 && kind==="winner") {
+      charges.push({playerId:pid,frames:0,amount:0,kind:kind,note:note+" (advance is off, account stopped at zero)"});
+      return;
+    }
+    if(delta===0) return; /* lost 0 frames / partner share 0: no charge, no card */
+    charges.push({playerId:pid,frames:Math.round(delta*100)/100,
+      amount:Math.round(delta*rate),kind:kind,note:note});
+  });
+}
+/* Split a discount across players in proportion to today's charges
+   (frames + canteen), exactly once, never more than a player owes today. */
+function discountCharges(charges,discount){
+  var order=[], totals={};
+  charges.forEach(function(ch){
+    if(ch.amount>0){
+      if(totals[ch.playerId]==null){ totals[ch.playerId]=0; order.push(ch.playerId); }
+      totals[ch.playerId]+=ch.amount;
+    }
+  });
+  var gross=order.reduce(function(x,pid){return x+totals[pid];},0);
+  discount=Math.min(Math.max(0,Math.round(discount)||0),gross);
+  if(!discount||!gross) return [];
+  var alloc={}, assigned=0;
+  order.forEach(function(pid){
+    alloc[pid]=Math.min(totals[pid],Math.floor(discount*totals[pid]/gross));
+    assigned+=alloc[pid];
+  });
+  var left=discount-assigned, i=0;
+  while(left>0&&order.length){
+    var pid=order[i%order.length];
+    if(alloc[pid]<totals[pid]){ alloc[pid]++; left--; }
+    i++;
+    if(i>10000) break;
+  }
+  return order.filter(function(pid){return alloc[pid]>0;}).map(function(pid){
+    return {playerId:pid,frames:0,amount:-alloc[pid],kind:"discount",note:"Discount"};
+  });
+}
+function computeCheckout(m,discount,payerSide){
+  var charges=[], canteenAmt=m.canteen.reduce(function(s,c){return s+c.price*c.qty;},0);
+  var frameAmt=0, centuryAmt=0, minutes=0, loserPlus=0, winnerMinus=0;
+  var winnerIds=[], loserIds=[];
+  if(m.type==="century"){
+    minutes=m.checkoutMinutes||Math.max(1,Math.ceil((Date.now()-m.start)/60000));
+    centuryAmt=minutes*m.centuryRate;
+    var payers = payerSide==="B"?[m.teamB[0]]:payerSide==="split"?[m.teamA[0],m.teamB[0]]:[m.teamA[0]];
+    payers.forEach(function(pid){
+      charges.push({playerId:pid,frames:0,amount:Math.round(centuryAmt/payers.length),kind:"century",
+        note:"Century "+minutes+" min × "+rs(m.centuryRate)+" — "+tableName(m.table)});
+    });
+    loserIds=payers;
+  }else if(m.type==="normal"){
+    /* Normal Frames: each side pays frames it lost = frames opponent won.
+       No winner-minus / advance. Doubles share per doubles setting. */
+    loserIds=m.teamA.concat(m.teamB); winnerIds=[];
+    distributeFrames(m.teamA,m.scoreB,1,"frame",
+      "Normal Frames lost "+m.scoreB+" frame"+(m.scoreB===1?"":"s")+" — score "+m.scoreA+"-"+m.scoreB+
+      " vs "+teamNames(m.teamB)+" ("+tableName(m.table)+")",m.rate,charges);
+    distributeFrames(m.teamB,m.scoreA,1,"frame",
+      "Normal Frames lost "+m.scoreA+" frame"+(m.scoreA===1?"":"s")+" — score "+m.scoreA+"-"+m.scoreB+
+      " vs "+teamNames(m.teamA)+" ("+tableName(m.table)+")",m.rate,charges);
+    frameAmt=(m.scoreA+m.scoreB)*m.rate;
+    loserPlus=m.scoreA+m.scoreB; winnerMinus=0;
+  }else if(m.custom && m.custom.both){
+    loserIds=m.teamA.concat(m.teamB);
+    distributeFrames(m.teamA,m.scoreB,1,"frame",
+      matchLabel(m)+" unfinished — "+m.scoreA+"-"+m.scoreB+" vs "+teamNames(m.teamB)+" ("+tableName(m.table)+")",m.rate,charges);
+    distributeFrames(m.teamB,m.scoreA,1,"frame",
+      matchLabel(m)+" unfinished — "+m.scoreA+"-"+m.scoreB+" vs "+teamNames(m.teamA)+" ("+tableName(m.table)+")",m.rate,charges);
+    frameAmt=(m.scoreA+m.scoreB)*m.rate; loserPlus=m.scoreA+m.scoreB;
+  }else{
+    winnerIds=m.winnerSide==="A"?m.teamA:m.teamB;
+    loserIds=m.winnerSide==="A"?m.teamB:m.teamA;
+    var f=m.custom?{loserPlus:m.custom.loserPlus,winnerMinus:m.custom.winnerMinus}
+      :bestOfFrames(m.n,Math.max(m.scoreA,m.scoreB),Math.min(m.scoreA,m.scoreB));
+    loserPlus=f.loserPlus; winnerMinus=f.winnerMinus;
+    if(S.settings.billingRule==="split"){ loserPlus=loserPlus/2; winnerMinus=winnerMinus/2; }
+    frameAmt=Math.round(loserPlus*m.rate);
+    distributeFrames(loserIds,loserPlus,1,"frame",
+      matchLabel(m)+" lost "+m.scoreA+"-"+m.scoreB+" vs "+teamNames(winnerIds)+" ("+tableName(m.table)+")",m.rate,charges);
+    if(winnerMinus>0) distributeFrames(winnerIds,winnerMinus,-1,"winner",
+      matchLabel(m)+" won "+m.scoreA+"-"+m.scoreB+" vs "+teamNames(loserIds)+" — frames deducted ("+tableName(m.table)+")",m.rate,charges);
+  }
+  var extraPayers;
+  if(m.type==="century") extraPayers=loserIds;
+  else if(m.type==="normal"||(m.custom&&m.custom.both)) extraPayers=[m.teamA[0]];
+  else if(S.settings.billingRule==="split") extraPayers=[loserIds[0],winnerIds[0]];
+  else extraPayers=[loserIds[0]];
+  /* Canteen stays on this table's bill exactly as before (first payer). */
+  if(canteenAmt>0) extraPayers.forEach(function(pid){
+    charges.push({playerId:pid,frames:0,amount:Math.round(canteenAmt/extraPayers.length),kind:"canteen",
+      note:"Canteen: "+m.canteen.map(function(c){return c.name+" ×"+c.qty;}).join(", ")});
+  });
+  if(discount>0){
+    if(m.type==="normal"){
+      /* Shared across both players' today's charges, counted once. */
+      discountCharges(charges,discount).forEach(function(ch){ charges.push(ch); });
+    }else extraPayers.forEach(function(pid){
+      charges.push({playerId:pid,frames:0,amount:-Math.round(discount/extraPayers.length),kind:"discount",note:"Discount"});
+    });
+  }
+  var total=Math.max(0,frameAmt+centuryAmt+canteenAmt-discount);
+  return {charges:charges,frameAmt:frameAmt,centuryAmt:centuryAmt,canteenAmt:canteenAmt,
+    minutes:minutes,total:total,loserPlus:loserPlus,winnerMinus:winnerMinus,
+    loserIds:loserIds,winnerIds:winnerIds};
+}
+
+/* ---- payment breakdown: current match (today) vs previous pending ----
+   Per player: current charges from this match, previous balance already on
+   the account (due = player owes, advance = club owes the player), combined
+   total, discount, paid now, remaining, and the payable direction. */
+function signedFramesText(f){
+  f=Number(f)||0;
+  return (f>0?"+":f<0?"\u2212":"")+fmtFrames(Math.abs(f))+" frames";
+}
+function signedRs(n){
+  n=Math.round(Number(n)||0);
+  return n<0?"\u2212"+rs(Math.abs(n)):rs(n);
+}
+function checkoutBreakdown(m,c){
+  var order=[], map={};
+  c.charges.forEach(function(ch){
+    if(!map[ch.playerId]){
+      var prev=balance(ch.playerId);
+      map[ch.playerId]={playerId:ch.playerId,name:playerName(ch.playerId),
+        currentFrames:0,currentAmount:0,canteenAmount:0,discount:0,
+        prevFrames:prev.frames,prevAmount:prev.amount};
+      order.push(ch.playerId);
+    }
+    var r=map[ch.playerId];
+    if(ch.kind==="discount") r.discount+=-ch.amount;
+    else{
+      r.currentFrames+=Number(ch.frames)||0;
+      r.currentAmount+=Number(ch.amount)||0;
+      if(ch.kind==="canteen") r.canteenAmount+=Number(ch.amount)||0;
+    }
+  });
+  (m.teamA||[]).concat(m.teamB||[]).forEach(function(pid){
+    if(!map[pid]){
+      var prev=balance(pid);
+      map[pid]={playerId:pid,name:playerName(pid),currentFrames:0,currentAmount:0,
+        canteenAmount:0,discount:0,prevFrames:prev.frames,prevAmount:prev.amount};
+      order.push(pid);
+    }
+  });
+  return order.map(function(pid){
+    var r=map[pid];
+    r.currentFrames=Math.round(r.currentFrames*100)/100;
+    r.combinedAmount=r.prevAmount+r.currentAmount;
+    r.netAmount=r.combinedAmount-r.discount;
+    r.netFrames=Math.round((r.prevFrames+r.currentFrames)*100)/100;
+    return r;
+  });
+}
+function allocatePaid(rows,paid){
+  var left=Math.max(0,Math.round(Number(paid)||0)), alloc={};
+  rows.forEach(function(r){
+    alloc[r.playerId]=0;
+    if(r.netAmount>0&&left>0){
+      alloc[r.playerId]=Math.min(left,r.netAmount);
+      left-=alloc[r.playerId];
+    }
+  });
+  return {alloc:alloc,applied:Math.max(0,Math.round(Number(paid)||0))-left,excess:left};
+}
+/* Per-player paid amounts: each player's payment stays with that player,
+   capped at what he owes; anything extra is change to return. */
+function allocatePaidPerPlayer(rows,paidMap){
+  var alloc={}, applied=0, excess=0;
+  rows.forEach(function(r){
+    var entered=Math.max(0,Math.round(Number(paidMap&&paidMap[r.playerId])||0));
+    alloc[r.playerId]=r.netAmount>0?Math.min(entered,r.netAmount):0;
+    applied+=alloc[r.playerId];
+    excess+=entered-alloc[r.playerId];
+  });
+  return {alloc:alloc,applied:applied,excess:excess};
+}
+/* ---- simple bill presentation ----
+   One card per player who has money or advance involved; a player with
+   nothing (e.g. the winner of a single frame) gets no rows at all.
+   Lines: today's match, previous pending/advance (only if any), canteen
+   (only if any), discount (only if any), then ONE total / direction line. */
+function frameWord(f){
+  f=Math.abs(Number(f)||0);
+  return fmtFrames(f)+" frame"+(f===1?"":"s");
+}
+function rowInvolved(r){
+  return r.netAmount!==0||r.currentAmount!==0||r.prevAmount!==0||r.discount>0||
+    r.currentFrames!==0||r.prevFrames!==0||r.canteenAmount>0;
+}
+function simplePlayerLines(r,ctx){
+  ctx=ctx||{};
+  var frameAmt=r.currentAmount-r.canteenAmount;
+  var parts=0;
+  if(frameAmt!==0) parts++;
+  if(r.prevAmount!==0||r.prevFrames!==0) parts++;
+  if(r.canteenAmount>0) parts++;
+  if(r.discount>0) parts++;
+  if(r.netAmount<0&&parts<=1){
+    if(r.currentFrames<0&&frameAmt<0)
+      return [{kind:"advance",label:"Payable by Club: "+rs(Math.abs(r.netAmount))+
+        " \u2014 "+r.name+" won, "+frameWord(r.currentFrames)+" advance"}];
+    return [{kind:"advance",label:"Payable by Club: "+rs(Math.abs(r.netAmount))+
+      " \u2014 "+r.name+" advance"+(r.prevFrames?" ("+frameWord(r.prevFrames)+")":"")}];
+  }
+  var lines=[], head=r.name;
+  if(r.currentFrames>0)
+    head=r.name+(ctx.both&&!ctx.normal?" \u2014 "+frameWord(r.currentFrames)+" played"
+      :" lost "+frameWord(r.currentFrames));
+  else if(r.currentFrames<0)
+    head=r.name+" won \u2014 "+frameWord(r.currentFrames)+" deducted";
+  else if(ctx.century&&frameAmt>0)
+    head=r.name+(ctx.minutes?" \u2014 "+ctx.minutes+" min":" \u2014 time charge");
+  lines.push({kind:"head",label:head});
+  if(frameAmt!==0||(!r.prevAmount&&!r.canteenAmount&&!r.discount))
+    lines.push({label:ctx.century?"Today's time":"Today's match",amount:frameAmt});
+  if(r.prevAmount>0)
+    lines.push({label:"Previous pending"+(r.prevFrames?" ("+frameWord(r.prevFrames)+")":""),amount:r.prevAmount});
+  else if(r.prevAmount<0)
+    lines.push({label:"Previous advance"+(r.prevFrames?" ("+frameWord(r.prevFrames)+")":""),amount:r.prevAmount});
+  else if(r.prevFrames)
+    lines.push({label:"Previous pending ("+frameWord(r.prevFrames)+")",amount:0});
+  if(r.canteenAmount>0) lines.push({label:"Canteen",amount:r.canteenAmount});
+  if(r.discount>0) lines.push({label:"Discount",amount:-r.discount});
+  if(r.netAmount<0)
+    lines.push({kind:"advance",label:"Payable by Club: "+rs(Math.abs(r.netAmount))+
+      " \u2014 "+r.name+" advance"});
+  else{
+    lines.push({kind:"total",label:"TOTAL TO PAY",amount:r.netAmount});
+    if(ctx.showPaid||r.paidAlloc!=null){
+      var paidHere=Math.min(Math.max(0,Math.round(Number(r.paidAlloc)||0)),r.netAmount);
+      var remainingHere=r.netAmount-paidHere;
+      lines.push({label:"Paid now"+(ctx.method&&paidHere>0?" ("+ctx.method+")":""),amount:paidHere});
+      lines.push({kind:"final",label:remainingHere>0
+        ?"Remaining: "+rs(remainingHere)+" \u2014 Payable by Player"
+        :"Remaining: Rs 0 \u2014 Settled \u2713"});
+    }
+  }
+  if(r.netAmount===0&&r.netFrames)
+    lines.push({kind:"note",label:frameWord(r.netFrames)+(r.netFrames<0?" advance":"")+
+      " still in "+r.name+"'s account"});
+  return lines;
+}
+function linesHTML(lines){
+  return lines.map(function(l){
+    if(l.kind==="head") return '<div class="pname">'+esc(l.label)+'</div>';
+    if(l.kind==="advance") return '<div class="payable pay-club">'+esc(l.label)+'</div>';
+    if(l.kind==="note") return '<div class="line small muted"><span>'+esc(l.label)+'</span><span></span></div>';
+    if(l.kind==="final") return '<div class="line total"><span>'+esc(l.label)+'</span><span></span></div>';
+    return '<div class="line'+(l.kind==="total"?" total-pay":"")+'"><span>'+esc(l.label)+
+      '</span><span>'+esc(signedRs(l.amount))+'</span></div>';
+  }).join("");
+}
+function linesText(lines){
+  return lines.map(function(l){
+    if(l.kind==="head"||l.kind==="advance"||l.kind==="note"||l.kind==="final") return l.label;
+    return l.label+": "+signedRs(l.amount);
+  });
+}
+function linesReceipt(lines){
+  return lines.map(function(l){
+    if(l.kind==="head") return '<div class="b" style="font-size:14px">'+esc(l.label)+'</div>';
+    if(l.kind==="advance"||l.kind==="final")
+      return '<div class="b" style="font-size:14px;margin-top:6px">'+esc(l.label)+'</div>';
+    if(l.kind==="note") return '<div>'+esc(l.label)+'</div>';
+    return '<div class="line'+(l.kind==="total"?" total":"")+'"><span>'+esc(l.label)+
+      '</span><span>'+esc(signedRs(l.amount))+'</span></div>';
+  }).join("");
+}
+/* Paid + remaining, once. No paid/remaining lines when nobody has to pay
+   (advance only) — the Payable by Club line is already the final line. */
+function paidRemainingLines(rows,paidApplied,remaining,method){
+  var lines=[], anyToPay=rows.some(function(r){return r.netAmount>0;});
+  if(anyToPay||paidApplied>0)
+    lines.push({label:"Paid now"+(method?" ("+method+")":""),amount:paidApplied});
+  if(remaining>0){
+    var names=rows.filter(function(r){return r.netAmount-(r.paidAlloc||0)>0;})
+      .map(function(r){return r.name;});
+    lines.push({kind:"final",label:"Remaining: "+rs(remaining)+" \u2014 still to pay"+
+      (names.length?": "+names.join(", "):"")});
+  }else if(anyToPay){
+    lines.push({kind:"final",label:"Remaining: Rs 0 \u2014 Settled \u2713"});
+  }
+  return lines;
+}
+function breakdownHTML(m,c,paidMap,method){
+  var allRows=checkoutBreakdown(m,c);
+  var alloc=(paidMap&&typeof paidMap==="object")
+    ?allocatePaidPerPlayer(allRows,paidMap).alloc
+    :allocatePaid(allRows,Number(paidMap)||0).alloc;
+  allRows.forEach(function(r){ r.paidAlloc=alloc[r.playerId]||0; });
+  var rows=allRows.filter(rowInvolved);
+  if(!rows.length) return '<div class="line total"><span>Settled \u2713 \u2014 nothing to pay</span><span></span></div>';
+  var ctx={century:m.type==="century",normal:m.type==="normal",
+    both:!!(m.custom&&m.custom.both),minutes:c.minutes,showPaid:true,method:method};
+  return rows.map(function(r){
+    return '<div class="player-bill">'+linesHTML(simplePlayerLines(r,ctx))+'</div>';
+  }).join("");
+}
+function breakdownTextLines(rows,paidApplied,remaining,ctx,method){
+  var involved=rows.filter(rowInvolved), lines=[];
+  if(!involved.length) return ["Settled \u2713 \u2014 nothing to pay"];
+  ctx=ctx||{}; ctx.showPaid=true; ctx.method=method;
+  /* Paid now + Remaining are inside each player's card — no aggregate repeat. */
+  involved.forEach(function(r){ lines=lines.concat(linesText(simplePlayerLines(r,ctx))); });
+  return lines;
+}
+
+/* One Paid-now input per player who has to pay, so each player's
+   remaining / account stays correct (Normal Frames: both players). */
+function paidInputsHTML(rows,paidMap,touchedMap){
+  var payers=rows.filter(function(r){return r.netAmount>0;});
+  if(!payers.length)
+    return '<p class="small muted" style="margin-top:12px">No payment to collect now.</p>';
+  return payers.map(function(r){
+    var v=paidMap&&paidMap[r.playerId]!=null?paidMap[r.playerId]:r.netAmount;
+    return '<label class="f" for="co-paid-'+r.playerId+'">Paid now \u2014 '+esc(r.name)+' (Rs)</label>'+
+      '<input type="number" class="co-paid-input" id="co-paid-'+r.playerId+'" data-player="'+r.playerId+
+      '" data-touched="'+(touchedMap&&touchedMap[r.playerId]?"1":"0")+
+      '" min="0" inputmode="numeric" value="'+v+'">';
+  }).join("");
+}
+function readPaidInputs(){
+  var map={}, touched={};
+  document.querySelectorAll(".co-paid-input").forEach(function(el){
+    map[el.getAttribute("data-player")]=Math.max(0,Number(el.value)||0);
+    touched[el.getAttribute("data-player")]=el.getAttribute("data-touched")==="1";
+  });
+  return {map:map,touched:touched};
+}
+function checkoutForm(id){
+  var m=matchById(id); if(!m) return;
+  if(m.type==="bo" && m.status!=="finished"){
+    var played=m.scoreA+m.scoreB;
+    var need=Math.ceil(m.n/2);
+    var fFixed=bestOfFrames(m.n,need,Math.min(m.scoreA,m.scoreB));
+    var head=sheetHead("Confirm the result before checkout",
+      tableName(m.table)+" \u00b7 "+matchLabel(m)+" \u00b7 score "+m.scoreA+"-"+m.scoreB+
+      " \u00b7 "+teamNames(m.teamA)+" vs "+teamNames(m.teamB));
+    var intro=m.scoreA===m.scoreB
+      ? '<p style="line-height:1.55">The score is <strong>level at '+m.scoreA+'-'+m.scoreB+
+        '</strong>, so there is no winner yet. Confirm who won the match, bill only the frames '+
+        'already played, or go back and add more scores. Frames are posted only once, at checkout.</p>'
+      : '<p style="line-height:1.55"><strong>'+esc(teamNames(m.scoreA>m.scoreB?m.teamA:m.teamB))+
+        '</strong> is leading '+m.scoreA+'-'+m.scoreB+' but has not reached the winning score ('+
+        need+' frames). Confirm the winner, bill only the frames already played, or go back and '+
+        'add more scores. Frames are posted only once, at checkout.</p>';
+    openSheet(head+intro+
+      '<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
+      '<button class="btn primary" data-action="checkout-confirm-winner" data-id="'+id+'" data-side="A">\u2713 '+
+        esc(teamNames(m.teamA))+' won \u2014 loser +'+fmtFrames(fFixed.loserPlus)+
+        ' frames, winner \u2212'+fmtFrames(fFixed.winnerMinus)+' frames</button>'+
+      '<button class="btn primary" data-action="checkout-confirm-winner" data-id="'+id+'" data-side="B">\u2713 '+
+        esc(teamNames(m.teamB))+' won \u2014 loser +'+fmtFrames(fFixed.loserPlus)+
+        ' frames, winner \u2212'+fmtFrames(fFixed.winnerMinus)+' frames</button>'+
+      (played>0?'<button class="btn" data-action="checkout-both" data-id="'+id+'">Bill for frames played only ('+
+        m.scoreA+'-'+m.scoreB+')</button>':"")+
+      '<button class="btn" data-action="open-match" data-id="'+id+'">Back \u2014 add / correct scores</button>'+
+      '<button class="btn danger" data-action="cancel-no-charge" data-id="'+id+'">Cancel match \u2014 no charge</button>'+
+      '</div>');
+    return;
+  }
+  if(m.type==="century" && !m.checkoutMinutes)
+    m.checkoutMinutes=Math.max(1,Math.ceil((Date.now()-m.start)/60000));
+  save();
+  var c=computeCheckout(m,0,"A");
+  var rows=checkoutBreakdown(m,c);
+  var defaultPaidMap={};
+  rows.forEach(function(r){ if(r.netAmount>0) defaultPaidMap[r.playerId]=r.netAmount; });
+    openSheet(sheetHead("Checkout \u2014 "+tableName(m.table),
+      isFrameMatch(m) ? teamNames(m.teamA)+" "+m.scoreA+" \u2013 "+m.scoreB+" "+teamNames(m.teamB)+" \u00b7 "+matchLabel(m)
+        : teamNames(m.teamA)+" vs "+teamNames(m.teamB)+" \u00b7 "+c.minutes+" min \u00b7 Century")+
+    '<div class="bill" style="margin-top:14px" id="co-bill">'+breakdownHTML(m,c,defaultPaidMap)+'</div>'+
+    (m.type==="century"?'<label class="f" for="co-payer">Whose name should the bill go to?</label><select id="co-payer">'+
+      '<option value="A">'+esc(teamNames(m.teamA))+'</option><option value="B">'+esc(teamNames(m.teamB))+'</option>'+
+      '<option value="split">Both, half each</option></select>':"")+
+    '<div class="cols2"><div><label class="f" for="co-discount">Discount (Rs)</label>'+
+    '<input type="number" id="co-discount" min="0" inputmode="numeric" value="0"></div>'+
+    '<div><label class="f" for="co-method">Payment method</label><select id="co-method">'+
+    ["Cash","JazzCash","Easypaisa","Bank"].map(function(x){return "<option>"+x+"</option>";}).join("")+'</select></div></div>'+
+    '<div id="co-paid-list">'+paidInputsHTML(rows,defaultPaidMap)+'</div>'+
+    '<div class="chips" style="margin-top:9px"><button class="chipbtn" data-action="co-paid-full" data-id="'+id+'">Full payment</button>'+
+    '<button class="chipbtn" data-action="co-paid-zero" data-id="'+id+'">Pay nothing now</button></div>'+
+    '<div class="final-line" id="co-remaining"></div>'+
+    (m.type==="bo"?'<div class="btnrow"><button class="btn canteen block" data-action="settle-player" data-id="'+c.loserIds[0]+
+      '">🧾 Settle all for '+esc(playerName(c.loserIds[0]))+'</button></div>'
+      :m.type==="normal"?'<div class="btnrow">'+
+        [m.teamA[0],m.teamB[0]].map(function(pid){
+          return '<button class="btn canteen" data-action="settle-player" data-id="'+pid+
+            '">🧾 Settle all for '+esc(playerName(pid))+'</button>'; }).join("")+'</div>':"")+
+    '<div class="btnrow sheet-foot"><button class="btn" data-action="open-match" data-id="'+id+'">Back \u2014 add / correct scores</button>'+
+    '<button class="btn primary" data-action="co-save" data-id="'+id+'">\u2713 Save bill and free the table</button></div>');
+  updateCheckoutSummary(id);
+}
+function billLines(m,c,paidMap,method){
+  return breakdownHTML(m,c,paidMap||{},method);
+}
+function currentCheckout(id){
+  var m=matchById(id);
+  var payer=document.getElementById("co-payer")?val("co-payer"):"A";
+  var c0=computeCheckout(m,0,payer);
+  var gross=c0.frameAmt+c0.centuryAmt+c0.canteenAmt;
+  var discount=Math.min(Math.max(0,numVal("co-discount")),gross);
+  return {m:m,discount:discount,payer:payer,c:computeCheckout(m,discount,payer)};
+}
+function updateCheckoutSummary(id,rebuildPaid){
+  var x=currentCheckout(id); if(!x.m) return;
+  var rows=checkoutBreakdown(x.m,x.c);
+  var existing=readPaidInputs();
+  var payerIds=rows.filter(function(r){return r.netAmount>0;})
+    .map(function(r){return r.playerId;});
+  var inputIds=Object.keys(existing.map);
+  var samePayers=payerIds.length===inputIds.length&&
+    payerIds.every(function(pid){return inputIds.indexOf(pid)>=0;});
+  var list=document.getElementById("co-paid-list");
+  if(list&&(rebuildPaid||!samePayers)){
+    var paidMap={};
+    rows.forEach(function(r){
+      if(r.netAmount>0)
+        paidMap[r.playerId]=existing.touched[r.playerId]&&existing.map[r.playerId]!=null
+          ?existing.map[r.playerId]:r.netAmount;
+    });
+    list.innerHTML=paidInputsHTML(rows,paidMap,existing.touched);
+  }else{
+    /* Discount changed: untouched paid inputs follow the new total. */
+    rows.forEach(function(r){
+      var el=document.getElementById("co-paid-"+r.playerId);
+      if(el&&el.getAttribute("data-touched")!=="1") el.value=Math.max(0,r.netAmount);
+    });
+  }
+  var paidMap2=readPaidInputs().map;
+  var method=document.getElementById("co-method")?val("co-method"):"Cash";
+  var bill=document.getElementById("co-bill");
+  if(bill) bill.innerHTML=breakdownHTML(x.m,x.c,paidMap2,method);
+  var positiveNet=rows.reduce(function(t,r){return t+Math.max(0,r.netAmount);},0);
+  var a=allocatePaidPerPlayer(rows,paidMap2);
+  var rem=document.getElementById("co-remaining");
+  if(rem){
+    var owing=rows.filter(function(r){return r.netAmount-(a.alloc[r.playerId]||0)>0;})
+      .map(function(r){return r.name+" "+rs(r.netAmount-(a.alloc[r.playerId]||0));});
+    var advance=rows.some(function(r){return r.netAmount<0;});
+    rem.textContent =
+      (a.excess>0?"Change to return: "+rs(a.excess)+" \u00b7 ":"")+
+      (positiveNet-a.applied>0
+        ? "Total remaining: "+rs(positiveNet-a.applied)+" \u2014 Payable by Player: "+owing.join(", ")
+        : positiveNet>0 ? "Remaining: Rs 0 \u2014 Settled \u2713"
+        : advance ? "Nothing to collect now \u2014 Payable by Club (advance)."
+        : "Settled \u2713 \u2014 nothing to pay");
+    rem.className="final-line"+(positiveNet-a.applied>0?" due":" settled");
+    rem.style.display="";
+  }
+}
+function postMatchCharges(m,c,billId,now){
+  var before={};
+  c.charges.forEach(function(ch){ if(!before[ch.playerId]) before[ch.playerId]=balance(ch.playerId); });
+  c.charges.forEach(function(ch){
+    S.ledger.push({id:uid(),ts:now,playerId:ch.playerId,type:ch.kind,frames:ch.frames,
+      amount:ch.amount,rate:ch.kind==="frame"||ch.kind==="winner"?m.rate:null,
+      table:m.table,method:null,note:ch.note,billId:billId,shiftId:openShiftId()});
+  });
+  c.charges.forEach(function(ch){
+    var b0=before[ch.playerId], b1=balance(ch.playerId);
+    if(ch.frames>0&&b0.frames<0){
+      var used=Math.min(ch.frames,-b0.frames);
+      S.ledger.push({id:uid(),ts:now,playerId:ch.playerId,type:"advance-used",frames:0,amount:0,
+        table:m.table,billId:billId,note:"Advance used: "+fmtFrames(used)+" advance frame(s) offset frames owed ("+
+        tableName(m.table)+"). Advance left: "+fmtFrames(Math.max(0,-b1.frames))+" frames."});
+    }
+    if(ch.frames<0&&b1.frames<0){
+      var gained=Math.min(-ch.frames,-b1.frames);
+      if(gained>0) S.ledger.push({id:uid(),ts:now,playerId:ch.playerId,type:"advance-restored",frames:0,amount:0,
+        table:m.table,billId:billId,note:"Advance restored: "+fmtFrames(gained)+
+        " frame(s) added to advance for the win ("+tableName(m.table)+"). Advance now: "+
+        fmtFrames(Math.abs(b1.frames))+" frames."});
+    }
+  });
+}
+function saveCheckout(id){
+  var x=currentCheckout(id), m=x.m, c=x.c;
+  var rows=checkoutBreakdown(m,c);   /* previous balances, before posting */
+  var positiveNet=rows.reduce(function(t,r){return t+Math.max(0,r.netAmount);},0);
+  var a=allocatePaidPerPlayer(rows,readPaidInputs().map);
+  var paid=a.applied;
+  var method=val("co-method")||"Cash";
+  var billId=uid(), now=Date.now();
+  postMatchCharges(m,c,billId,now);  /* frames posted exactly once, here */
+  var clearRate=isFrameMatch(m)?m.rate:(S.settings.rates["15"]||150);
+  rows.forEach(function(r){
+    var alloc=a.alloc[r.playerId]||0;
+    if(alloc<=0) return;
+    var clearFrames=0;
+    if(r.netFrames>0)
+      clearFrames=alloc>=r.netAmount?r.netFrames
+        :Math.min(r.netFrames,alloc/clearRate);
+    S.ledger.push({id:uid(),ts:now,playerId:r.playerId,type:"payment",
+      frames:-clearFrames,amount:-alloc,
+      rate:clearFrames?clearRate:null,table:m.table,method:method,shiftId:openShiftId(),
+      note:"Bill payment ("+method+") \u2014 "+tableName(m.table)+
+        " (current match + previous pending)",billId:billId});
+  });
+  var remaining=positiveNet-paid;
+  var breakdown=rows.map(function(r){
+    return {playerId:r.playerId,name:r.name,
+      currentFrames:r.currentFrames,currentAmount:r.currentAmount,
+      canteenAmount:r.canteenAmount,discount:r.discount,
+      prevFrames:r.prevFrames,prevAmount:r.prevAmount,
+      combinedAmount:r.combinedAmount,netFrames:r.netFrames,netAmount:r.netAmount,
+      paidAlloc:a.alloc[r.playerId]||0,
+      balanceAfter:balance(r.playerId)};
+  });
+  var payerId=c.loserIds[0], payer=playerById(payerId);
+  /* WhatsApp bill goes to the first involved player who has a number. */
+  var waRow=breakdown.filter(function(r){
+    var pp=playerById(r.playerId); return pp&&pp.phone&&rowInvolved(r); })[0];
+  if(waRow){ payerId=waRow.playerId; payer=playerById(payerId); }
+  var bill={id:billId,ts:now,table:m.table,matchLabel:matchLabel(m),matchType:m.type,
+    score:isFrameMatch(m)?m.scoreA+"-"+m.scoreB:null,minutes:c.minutes||null,
+    teamA:teamNames(m.teamA),teamB:teamNames(m.teamB),
+    loserNames:teamNames(c.loserIds),winnerNames:c.winnerIds.length?teamNames(c.winnerIds):"",
+    loserPlus:c.loserPlus,winnerMinus:c.winnerMinus,rate:m.rate,centuryRate:m.centuryRate,
+    frameAmt:c.frameAmt,centuryAmt:c.centuryAmt,canteen:m.canteen.slice(),canteenAmt:c.canteenAmt,
+    discount:x.discount,total:c.total,paid:paid,method:paid>0?method:null,
+    payableTotal:positiveNet,remainingAfter:remaining,breakdown:breakdown,
+    payerName:payer?payer.name:"",payerPhone:payer?payer.phone||"":"",
+    payerBalanceAfter:payer?balance(payerId):null};
+  S.bills.push(bill);
+  S.matches=S.matches.filter(function(y){return y.id!==id;});
+  if(x.discount>0) audit("Discount given", rs(x.discount)+" discount on "+tableName(bill.table)+" bill ("+bill.teamA+" vs "+bill.teamB+")");
+  audit("Settlement / checkout", tableName(bill.table)+" "+bill.matchLabel+
+    (bill.score?" score "+bill.score:"")+" bill "+rs(bill.total)+
+    ", payable (current + previous) "+rs(positiveNet)+
+    ", received "+rs(bill.paid)+(bill.method?" ("+bill.method+")":"")+
+    ", remaining payable by player "+rs(remaining)+
+    (breakdown.filter(rowInvolved).length
+      ?" | "+breakdown.filter(rowInvolved).map(function(r){
+          return r.name+": "+(r.currentFrames>0?"lost "+frameWord(r.currentFrames)
+            :r.currentFrames<0?"won, "+frameWord(r.currentFrames)+" deducted":"no frames")+
+            ", today "+rs(r.currentAmount-r.discount)+
+            (r.prevAmount?", previous "+signedRs(r.prevAmount):"")+
+            ", total "+signedRs(r.netAmount)+", paid "+rs(r.paidAlloc)+
+            ", remaining "+rs(Math.max(0,r.netAmount-r.paidAlloc)); }).join("; ")
+      :""));
+  save(); render();
+  var clubRows=breakdown.filter(function(r){return r.netAmount<0;});
+  toast("Bill saved \u2014 "+tableName(bill.table)+" is free."+
+    (remaining>0?" Remaining: "+rs(remaining)+".":"")+
+    (clubRows.length?" Payable by Club: "+clubRows.map(function(r){
+      return rs(Math.abs(r.netAmount))+" ("+r.name+")";}).join(", ")+".":""));
+  showBill(bill.id);
+}
+function billText(b){
+  var lines=[S.settings.clubName,fmtDT(b.ts),tableName(b.table)+" \u00b7 "+b.matchLabel+(b.score?" \u00b7 Score "+b.score:"")+(b.minutes?" \u00b7 "+b.minutes+" min":""),
+    b.teamA+" vs "+b.teamB,"------------------------------"];
+  if(b.breakdown&&b.breakdown.length){
+    var ctx={century:!!b.minutes&&!b.score,normal:b.matchType==="normal"||b.matchLabel==="Normal Frames",both:!b.winnerNames&&!b.minutes&&b.matchLabel!=="Normal Frames",minutes:b.minutes,showPaid:true,method:b.method};
+    lines=lines.concat(breakdownTextLines(b.breakdown,b.paid,
+      b.remainingAfter!=null?b.remainingAfter:Math.max(0,(b.payableTotal||0)-b.paid),
+      ctx,b.method));
+  }else{
+    if(b.centuryAmt) lines.push("Today's time: "+rs(b.centuryAmt));
+    else lines.push(b.loserNames+" lost \u2014 "+frameWord(b.loserPlus),
+      "Today's match: "+rs(b.frameAmt));
+    (b.canteen||[]).forEach(function(x){lines.push(x.name+" \u00d7"+x.qty+": "+rs(x.price*x.qty));});
+    if(b.discount) lines.push("Discount: \u2212"+rs(b.discount));
+    lines.push("TOTAL TO PAY: "+rs(b.total),
+      "Paid now"+(b.method?" ("+b.method+")":"")+": "+rs(b.paid),
+      b.total-b.paid>0?"Remaining: "+rs(b.total-b.paid)+" \u2014 still to pay: "+b.payerName
+        :"Remaining: Rs 0 \u2014 Settled \u2713");
+    if(b.payerBalanceAfter&&(b.payerBalanceAfter.amount<0||b.payerBalanceAfter.frames<0))
+      lines.push("Payable by Club: "+rs(Math.abs(b.payerBalanceAfter.amount))+
+        " \u2014 "+b.payerName+" advance ("+frameWord(b.payerBalanceAfter.frames)+")");
+  }
+  lines.push("Thank you!");
+  return lines.join("\n");
+}
+function receiptHTML(b){
+  var h='<div class="receipt"><div class="c b" style="font-size:16px">'+esc(S.settings.clubName)+'</div>'+
+    '<div class="c">'+esc(fmtDT(b.ts))+'</div><div class="dash"></div>'+
+    '<div class="line"><span>'+esc(tableName(b.table))+'</span><span>'+esc(b.matchLabel)+
+    (b.score?" \u00b7 Score "+esc(b.score):"")+(b.minutes?" \u00b7 "+b.minutes+" min":"")+'</span></div>'+
+    '<div>'+esc(b.teamA)+' vs '+esc(b.teamB)+'</div><div class="dash"></div>';
+  if(b.breakdown&&b.breakdown.length){
+    var remaining=b.remainingAfter!=null?b.remainingAfter:Math.max(0,(b.payableTotal||0)-b.paid);
+    var ctx={century:!!b.minutes&&!b.score,normal:b.matchType==="normal"||b.matchLabel==="Normal Frames",both:!b.winnerNames&&!b.minutes&&b.matchLabel!=="Normal Frames",minutes:b.minutes,showPaid:true,method:b.method};
+    var involved=b.breakdown.filter(rowInvolved);
+    if(!involved.length) h+='<div class="b" style="font-size:14px">Settled \u2713 \u2014 nothing to pay</div>';
+    involved.forEach(function(r,i){
+      if(i) h+='<div class="dash"></div>';
+      h+=linesReceipt(simplePlayerLines(r,ctx));
+    });
+    /* Paid now + Remaining are inside each player card above. */
+  }else{
+    if(b.centuryAmt) h+='<div class="line"><span>Today\'s time ('+b.minutes+' min)</span><span>'+rs(b.centuryAmt)+'</span></div>';
+    else h+='<div class="b" style="font-size:14px">'+esc(b.loserNames)+' lost \u2014 '+esc(frameWord(b.loserPlus))+'</div>'+
+      '<div class="line"><span>Today\'s match</span><span>'+rs(b.frameAmt)+'</span></div>';
+    (b.canteen||[]).forEach(function(x){
+      h+='<div class="line"><span>'+esc(x.name)+' \u00d7 '+x.qty+'</span><span>'+rs(x.price*x.qty)+'</span></div>'; });
+    if(b.discount) h+='<div class="line"><span>Discount</span><span>\u2212'+rs(b.discount)+'</span></div>';
+    h+='<div class="dash"></div><div class="line total"><span>TOTAL TO PAY</span><span>'+rs(b.total)+'</span></div>'+
+      '<div class="line"><span>Paid now'+(b.method?" ("+esc(b.method)+")":"")+'</span><span>'+rs(b.paid)+'</span></div>'+
+      '<div class="b" style="font-size:14px;margin-top:6px">'+
+      (b.total-b.paid>0?'Remaining: '+rs(b.total-b.paid)+' \u2014 still to pay: '+esc(b.payerName)
+        :'Remaining: Rs 0 \u2014 Settled \u2713')+'</div>';
+    if(b.payerBalanceAfter&&(b.payerBalanceAfter.amount<0||b.payerBalanceAfter.frames<0))
+      h+='<div class="b" style="font-size:14px;margin-top:6px">Payable by Club: '+
+        rs(Math.abs(b.payerBalanceAfter.amount))+' \u2014 '+esc(b.payerName)+' advance ('+
+        esc(frameWord(b.payerBalanceAfter.frames))+')</div>';
+  }
+  h+='<div class="dash"></div><div class="c">Thank you!</div></div>';
+  return h;
+}
+function printTextReceipt(text,html){
+  document.getElementById("print-area").innerHTML=html||
+    '<div class="receipt"><pre style="white-space:pre-wrap;font:inherit;margin:0">'+esc(text)+'</pre></div>';
+  if(window.AndroidPrint&&typeof window.AndroidPrint.print==="function"){
+    try{ window.AndroidPrint.print(text); return; }catch(e){}
+  }
+  try{ window.print(); }catch(e){ toast("Printing is not available here — use Copy slip instead"); }
+}
+function showBill(billId){
+  var b=S.bills.filter(function(x){return x.id===billId;})[0]; if(!b) return;
+  openSheet(sheetHead("Bill — "+tableName(b.table), fmtDT(b.ts))+
+    '<div class="bill" style="margin-top:14px;white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:14px">'+
+    esc(billText(b))+'</div>'+
+    '<div class="btnrow">'+
+    (b.payerPhone?'<a class="btn primary" target="_blank" rel="noopener" href="'+waLink(b.payerPhone,billText(b))+'">Send bill on WhatsApp</a>':"")+
+    '<button class="btn gold" data-action="print-bill" data-id="'+b.id+'">🖨 Print slip (80mm)</button>'+
+    '<button class="btn" data-action="copy-bill" data-id="'+b.id+'">📋 Copy slip</button>'+
+    '<button class="btn" data-action="close-sheet">Close</button></div>');
+}
+
+/* ---------- one settlement per player + frame packs ---------- */
+function settlementData(pid){
+  var prev=balance(pid);
+  /* Normal Frames has no winning target: a normal match with frames played
+     (or canteen) can be settled; settling closes it and posts both players'
+     lost frames once, the other player's balance stays in his account. */
+  function settleable(m){
+    return m.status==="finished"||
+      (m.type==="normal"&&(m.scoreA+m.scoreB>0||m.canteen.length>0));
+  }
+  var finished=S.matches.filter(function(m){
+    return settleable(m)&&(m.teamA.indexOf(pid)>=0||m.teamB.indexOf(pid)>=0); });
+  var playing=S.matches.filter(function(m){
+    return !settleable(m)&&(m.teamA.indexOf(pid)>=0||m.teamB.indexOf(pid)>=0); });
+  var items=finished.map(function(m){
+    var c=computeCheckout(m,0,"A");
+    var mine=c.charges.filter(function(ch){return ch.playerId===pid;});
+    return {m:m,c:c,
+      share:mine.reduce(function(x,ch){return x+ch.amount;},0),
+      frames:mine.reduce(function(x,ch){return x+ch.frames;},0),
+      canteen:mine.filter(function(ch){return ch.kind==="canteen";})
+        .reduce(function(x,ch){return x+ch.amount;},0),
+      frameAmt:mine.filter(function(ch){return ch.kind!=="canteen";})
+        .reduce(function(x,ch){return x+ch.amount;},0)};
+  });
+  var matchShare=items.reduce(function(x,i){return x+i.share;},0);
+  var canteenShare=items.reduce(function(x,i){return x+i.canteen;},0);
+  var matchFrames=items.reduce(function(x,i){return x+i.frames;},0);
+  return {prev:prev,items:items,playing:playing,matchShare:matchShare,
+    canteenShare:canteenShare,matchFrames:Math.round(matchFrames*100)/100,
+    totalBefore:prev.amount+matchShare};
+}
+function simpleSettlementLines(pid,d,discount,paid,method){
+  var name=playerName(pid), signedNet=d.totalBefore-discount;
+  var netFrames=Math.round((d.prev.frames+d.matchFrames)*100)/100;
+  var frameAmt=d.matchShare-d.canteenShare;
+  if(!d.items.length&&d.prev.amount===0&&d.prev.frames===0&&!discount)
+    return [{kind:"note",label:"Nothing to settle \u2014 "+name+"'s account is clear."}];
+  var parts=0;
+  if(d.items.length&&frameAmt!==0) parts++;
+  if(d.prev.amount!==0||d.prev.frames!==0) parts++;
+  if(d.canteenShare>0) parts++;
+  if(discount>0) parts++;
+  if(signedNet<0&&parts<=1){
+    if(d.matchFrames<0&&frameAmt<0)
+      return [{kind:"advance",label:"Payable by Club: "+rs(Math.abs(signedNet))+
+        " \u2014 "+name+" won, "+frameWord(d.matchFrames)+" advance"}];
+    return [{kind:"advance",label:"Payable by Club: "+rs(Math.abs(signedNet))+
+      " \u2014 "+name+" advance"+(d.prev.frames?" ("+frameWord(d.prev.frames)+")":"")}];
+  }
+  var lines=[];
+  lines.push({kind:"head",label:d.matchFrames>0?name+" lost "+frameWord(d.matchFrames)
+    :d.matchFrames<0?name+" won \u2014 "+frameWord(d.matchFrames)+" deducted":name});
+  if(d.items.length&&(frameAmt!==0||(!d.prev.amount&&!d.canteenShare)))
+    lines.push({label:"Today's match"+
+      (d.items.length>1?" ("+d.items.length+" matches)":""),amount:frameAmt});
+  if(d.prev.amount>0)
+    lines.push({label:"Previous pending"+(d.prev.frames?" ("+frameWord(d.prev.frames)+")":""),amount:d.prev.amount});
+  else if(d.prev.amount<0)
+    lines.push({label:"Previous advance"+(d.prev.frames?" ("+frameWord(d.prev.frames)+")":""),amount:d.prev.amount});
+  else if(d.prev.frames)
+    lines.push({label:"Previous pending ("+frameWord(d.prev.frames)+")",amount:0});
+  if(d.canteenShare>0) lines.push({label:"Canteen",amount:d.canteenShare});
+  if(discount>0) lines.push({label:"Discount",amount:-discount});
+  if(signedNet<0)
+    lines.push({kind:"advance",label:"Payable by Club: "+rs(Math.abs(signedNet))+
+      " \u2014 "+name+" advance"});
+  else{
+    lines.push({kind:"total",label:"TOTAL TO PAY",amount:signedNet});
+    if(paid!=null){
+      var paidHere=Math.min(Math.max(0,Math.round(Number(paid)||0)),signedNet);
+      var remainingHere=signedNet-paidHere;
+      lines.push({label:"Paid now"+(method&&paidHere>0?" ("+method+")":""),amount:paidHere});
+      lines.push({kind:"final",label:remainingHere>0
+        ?"Remaining: "+rs(remainingHere)+" \u2014 Payable by Player"
+        :"Remaining: Rs 0 \u2014 Settled \u2713"});
+    }
+  }
+  if(signedNet===0&&netFrames)
+    lines.push({kind:"note",label:frameWord(netFrames)+(netFrames<0?" advance":"")+
+      " still in "+name+"'s account"});
+  return lines;
+}
+function settlementBreakdown(pid,d,discount,paid,method){
+  return linesHTML(simpleSettlementLines(pid,d,discount,paid,method));
+}
+function settlementForm(pid){
+  var p=playerById(pid); if(!p) return;
+  var d=settlementData(pid);
+  var due=Math.max(0,d.totalBefore);
+  openSheet(sheetHead("Settle all \u2014 "+p.name,
+      "Today's match + previous pending in one bill.")+
+    (d.playing.length?'<div class="notice" style="margin-top:12px">Still playing: '+
+      d.playing.map(function(m){return esc(tableName(m.table))+" ("+esc(matchLabel(m))+
+        (isFrameMatch(m)?" \u00b7 score "+m.scoreA+"-"+m.scoreB:"")+")";}).join(", ")+
+      '. Add scores and check out that match, or confirm its winner at checkout, to include it here \u2014 '+
+      'it is <strong>not</strong> in this total yet.</div>':"")+
+    '<div class="bill" style="margin-top:14px" id="set-bill">'+settlementBreakdown(pid,d,0,due)+'</div>'+
+    '<div class="cols2"><div><label class="f" for="set-discount">Discount (Rs)</label>'+
+    '<input type="number" id="set-discount" min="0" inputmode="numeric" value="0"></div>'+
+    '<div><label class="f" for="set-method">Payment method</label><select id="set-method">'+
+    ["Cash","JazzCash","Easypaisa","Bank"].map(function(x){return "<option>"+x+"</option>";}).join("")+'</select></div></div>'+
+    '<label class="f" for="set-paid">Paid now (Rs)</label>'+
+    '<input type="number" id="set-paid" min="0" inputmode="numeric" value="'+due+'">'+
+    '<div class="chips" style="margin-top:9px"><button class="chipbtn" data-action="set-paid-full" data-id="'+pid+'">Full payment</button>'+
+    '<button class="chipbtn" data-action="set-paid-zero">Pay nothing now</button></div>'+
+    '<label class="f" for="set-note">Note (optional)</label><input type="text" id="set-note" placeholder="Example: settled at counter">'+
+    '<div class="final-line" id="set-remaining"></div>'+
+    '<div class="btnrow sheet-foot"><button class="btn" data-action="close-sheet">Cancel</button>'+
+    '<button class="btn primary" data-action="set-save" data-id="'+pid+'">\u2713 Settle and close these items</button></div>');
+  updateSettlementSummary(pid);
+}
+function updateSettlementSummary(pid){
+  var d=settlementData(pid);
+  var discount=Math.min(Math.max(0,numVal("set-discount")),Math.max(0,d.totalBefore));
+  var signedNet=d.totalBefore-discount;
+  var total=Math.max(0,signedNet);
+  var paidEntered=Math.max(0,numVal("set-paid"));
+  var paid=Math.min(paidEntered,total);
+  var bill=document.getElementById("set-bill");
+  if(bill) bill.innerHTML=settlementBreakdown(pid,d,discount,paidEntered,
+    document.getElementById("set-method")?val("set-method"):"Cash");
+  var rem=document.getElementById("set-remaining");
+  if(rem){
+    var nothing=!d.items.length&&d.prev.amount===0&&d.prev.frames===0&&!discount;
+    rem.textContent = nothing ? "" :
+      (paidEntered>total&&total>0?"Change to return: "+rs(paidEntered-total)+" \u00b7 ":"")+
+      (signedNet<0 ? "Nothing to collect now \u2014 Payable by Club (advance)."
+      : total-paid>0 ? "Remaining: "+rs(total-paid)+" \u2014 Payable by Player: "+playerName(pid)
+      : total>0 ? "Remaining: Rs 0 \u2014 Settled \u2713"
+      : "Settled \u2713 \u2014 nothing to pay");
+    rem.className="final-line"+(total-paid>0?" due":" settled");
+    rem.style.display=nothing?"none":"";
+  }
+  return {d:d,discount:discount,signedNet:signedNet,total:total,paid:paid};
+}
+function saveSettlement(pid){
+  var p=playerById(pid); if(!p) return;
+  var x=updateSettlementSummary(pid), d=x.d, now=Date.now();
+  var method=val("set-method")||"Cash", note=val("set-note");
+  var allocPaid=x.paid;
+  /* previous balance is covered first when allocating paid to match bills */
+  var coverPrev=Math.min(allocPaid,Math.max(0,d.prev.amount)); allocPaid-=coverPrev;
+  d.items.forEach(function(i){
+    var billId=uid();
+    var rows0=checkoutBreakdown(i.m,i.c);
+    postMatchCharges(i.m,i.c,billId,now);
+    var billPaid=Math.min(allocPaid,Math.max(0,i.share)); allocPaid-=billPaid;
+    /* Match-only breakdown for the slip: previous balance is on the
+       settlement slip, so it is not repeated on each match bill. */
+    var breakdown=rows0.map(function(r){
+      return {playerId:r.playerId,name:r.name,
+        currentFrames:r.currentFrames,currentAmount:r.currentAmount,
+        canteenAmount:r.canteenAmount,discount:r.discount,
+        prevFrames:0,prevAmount:0,
+        combinedAmount:r.currentAmount,netFrames:r.currentFrames,
+        netAmount:r.currentAmount-r.discount,
+        paidAlloc:r.playerId===pid?billPaid:0,
+        balanceAfter:balance(r.playerId)};
+    });
+    var payableTotal=breakdown.reduce(function(t,r){return t+Math.max(0,r.netAmount);},0);
+    S.bills.push({id:billId,ts:now,table:i.m.table,matchLabel:matchLabel(i.m),matchType:i.m.type,
+      score:isFrameMatch(i.m)?i.m.scoreA+"-"+i.m.scoreB:null,minutes:i.c.minutes||null,
+      teamA:teamNames(i.m.teamA),teamB:teamNames(i.m.teamB),
+      loserNames:teamNames(i.c.loserIds),winnerNames:i.c.winnerIds.length?teamNames(i.c.winnerIds):"",
+      loserPlus:i.c.loserPlus,winnerMinus:i.c.winnerMinus,rate:i.m.rate,centuryRate:i.m.centuryRate,
+      frameAmt:i.c.frameAmt,centuryAmt:i.c.centuryAmt,canteen:i.m.canteen.slice(),canteenAmt:i.c.canteenAmt,
+      discount:0,total:i.c.total,paid:billPaid,method:billPaid>0?method:null,
+      payableTotal:payableTotal,remainingAfter:payableTotal-billPaid,breakdown:breakdown,
+      payerName:p.name,payerPhone:p.phone||"",payerBalanceAfter:null,settlement:true});
+    S.matches=S.matches.filter(function(y){return y.id!==i.m.id;});
+  });
+  if(x.discount>0){
+    S.ledger.push({id:uid(),ts:now,playerId:pid,type:"discount",frames:0,amount:-x.discount,
+      method:null,table:null,shiftId:openShiftId(),note:"Settlement discount"});
+    audit("Discount given", rs(x.discount)+" settlement discount for "+p.name);
+  }
+  var balAfterCharges=balance(pid);
+  if(x.paid>0){
+    var rate=(d.items.length&&isFrameMatch(d.items[0].m)&&d.items[0].m.rate)
+      ?d.items[0].m.rate:(S.settings.rates["15"]||150), clearFrames=0;
+    if(balAfterCharges.frames>0)
+      clearFrames=(x.paid>=x.total&&x.total>0)?balAfterCharges.frames
+        :Math.min(balAfterCharges.frames,x.paid/rate);
+    S.ledger.push({id:uid(),ts:now,playerId:pid,type:"payment",frames:-clearFrames,
+      amount:-x.paid,rate:clearFrames?rate:null,method:method,table:null,shiftId:openShiftId(),
+      note:"Settlement payment ("+method+")"+(note?" — "+note:"")});
+  }
+  S.ledger.push({id:uid(),ts:now,playerId:pid,type:"settlement",frames:0,amount:0,table:null,
+    shiftId:openShiftId(),note:"One settlement: previous balance "+rs(d.prev.amount)+
+    (d.items.length?", "+d.items.length+" match(es) "+rs(d.matchShare):"")+
+    (d.canteenShare?" (canteen "+rs(d.canteenShare)+")":"")+
+    (x.discount?", discount "+rs(x.discount):"")+", paid "+rs(x.paid)+" ("+method+")"+
+    (note?" — "+note:"")});
+  audit("Settlement recorded", p.name+": total "+rs(x.total)+", paid "+rs(x.paid)+" ("+method+")"+
+    ", remaining "+rs(x.total-x.paid)+", "+d.items.length+" match(es) closed"+
+    (d.items.length?" | "+d.items.map(function(i){
+      return matchLabel(i.m)+(isFrameMatch(i.m)?" score "+i.m.scoreA+"-"+i.m.scoreB:"")+
+        ": "+i.c.charges.filter(function(ch){return ch.kind==="frame"||ch.kind==="winner";})
+          .map(function(ch){return playerName(ch.playerId)+" "+
+            (ch.frames>0?"lost "+frameWord(ch.frames):"won, "+frameWord(ch.frames)+" deducted")+
+            " "+signedRs(ch.amount);}).join(", ");
+    }).join("; "):""));
+  save(); render();
+  var b=balance(pid);
+  var signedNet=x.signedNet!=null?x.signedNet:d.totalBefore-x.discount;
+  var netFrames=Math.round((d.prev.frames+d.matchFrames)*100)/100;
+  var settleLines=[S.settings.clubName,fmtDT(now),"Settlement \u2014 "+p.name,
+    "------------------------------"]
+    .concat(linesText(simpleSettlementLines(pid,d,x.discount,x.paid,method)));
+  settleLines.push("Thank you!");
+  lastSettlementText=settleLines.join("\n");
+  openSheet(sheetHead("Settlement done — "+p.name, fmtDT(now))+
+    '<div class="bill" style="margin-top:14px;white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:14px">'+
+    esc(lastSettlementText)+'</div>'+
+    '<div class="btnrow">'+
+    (p.phone?'<a class="btn primary" target="_blank" rel="noopener" href="'+waLink(p.phone,lastSettlementText)+'">Send on WhatsApp</a>':"")+
+    '<button class="btn gold" data-action="print-settlement">🖨 Print slip (80mm)</button>'+
+    '<button class="btn" data-action="copy-settlement">📋 Copy slip</button>'+
+    '<button class="btn" data-action="close-sheet">Close</button></div>');
+  toast("Settled for "+p.name+". "+(x.total-x.paid>0
+    ?"Remaining: "+rs(x.total-x.paid)+"."
+    :signedNet<0?"Payable by Club: "+rs(Math.abs(signedNet))+" advance."
+    :"Settled \u2713"));
+}
+function sellPackForm(pid){
+  var p=playerById(pid), b=balance(pid), rate=S.settings.rates["15"]||150;
+  openSheet(sheetHead("Sell frame pack — "+p.name,
+      "Current account: "+fmtFrames(b.frames)+" frames · "+rs(b.amount)+
+      ". The pack adds advance frames to this account.")+
+    '<div class="cols2"><div><label class="f" for="pack-frames">Frames in pack</label>'+
+    '<input type="number" id="pack-frames" min="1" inputmode="numeric" value="10"></div>'+
+    '<div><label class="f" for="pack-amount">Pack price (Rs)</label>'+
+    '<input type="number" id="pack-amount" min="0" inputmode="numeric" value="'+(10*rate)+'"></div></div>'+
+    '<div class="chips" style="margin-top:10px">'+[5,10,20].map(function(n){
+      return '<button class="chipbtn" data-action="pack-preset" data-n="'+n+'">'+n+' frames · '+rs(n*rate)+'</button>';}).join("")+'</div>'+
+    '<label class="f" for="pack-method">Payment method</label><select id="pack-method">'+
+    ["Cash","JazzCash","Easypaisa","Bank"].map(function(x){return "<option>"+x+"</option>";}).join("")+'</select>'+
+    '<label class="f" for="pack-note">Note (optional)</label><input type="text" id="pack-note" placeholder="Example: monthly pack">'+
+    '<div id="pack-err" class="small" style="color:var(--red);margin-top:8px"></div>'+
+    '<div class="btnrow"><button class="btn" data-action="close-sheet">Cancel</button>'+
+    '<button class="btn primary" data-action="pack-save" data-id="'+pid+'">✓ Sell pack</button></div>');
+}
+function savePack(pid){
+  var frames=numVal("pack-frames"), amount=numVal("pack-amount");
+  var method=val("pack-method")||"Cash", note=val("pack-note");
+  if(frames<=0||amount<0){ document.getElementById("pack-err").textContent="Enter valid frames and price."; return; }
+  S.ledger.push({id:uid(),ts:Date.now(),playerId:pid,type:"pack",frames:-frames,amount:-amount,
+    rate:frames?Math.round(amount/frames):null,method:method,table:null,shiftId:openShiftId(),
+    note:"Frame pack bought: "+fmtFrames(frames)+" frames for "+rs(amount)+" ("+method+") — advance added"+
+      (note?" — "+note:"")});
+  audit("Frame pack sold", playerName(pid)+" bought "+fmtFrames(frames)+" frames for "+rs(amount)+" ("+method+")");
+  save(); closeSheet(); render();
+  var b=balance(pid);
+  toast("Pack sold. "+playerName(pid)+" advance: "+fmtFrames(Math.abs(b.frames))+" frames · "+rs(Math.abs(b.amount)));
+}
+function viewAudit(){
+  var entries=(S.audit||[]).slice().reverse();
+  var html='<h2 class="section-title">Audit Log <span class="muted small">— who changed what, newest first (last 500 kept)</span></h2>';
+  if(!entries.length)
+    return html+'<div class="card empty"><span class="ic">📜</span>No audit entries yet. Settings changes, payments, settlements, stock edits and shift open/close will be recorded here.</div>';
+  html+='<div class="card" style="padding:6px 12px;overflow-x:auto"><table class="led"><thead><tr>'+
+    '<th>Date / time</th><th>Action</th><th>Details</th><th>By</th></tr></thead><tbody>';
+  entries.forEach(function(e){
+    html+='<tr><td style="white-space:nowrap">'+fmtDT(e.ts)+'</td><td><strong>'+esc(e.action)+'</strong></td>'+
+      '<td>'+esc(e.details)+'</td><td>'+esc(e.by||"Counter")+'</td></tr>';
+  });
+  return html+'</tbody></table></div>';
+}
+
+/* ---------- reports ---------- */
+function reportRange(){
+  var now=new Date(), from, to;
+  function dayStart(d){ return new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime(); }
+  if(ui.reportPreset==="week"){
+    var dow=(now.getDay()+6)%7; /* Monday = 0 */
+    from=dayStart(now)-dow*86400000; to=dayStart(now)+86400000-1;
+  }else if(ui.reportPreset==="month"){
+    from=new Date(now.getFullYear(),now.getMonth(),1).getTime();
+    to=dayStart(now)+86400000-1;
+  }else if(ui.reportPreset==="custom"&&ui.reportFrom&&ui.reportTo){
+    from=new Date(ui.reportFrom+"T00:00:00").getTime();
+    to=new Date(ui.reportTo+"T23:59:59").getTime();
+    if(to<from){ var t=from; from=to; to=t; }
+  }else{ from=dayStart(now); to=from+86400000-1; }
+  return {from:from,to:to,
+    label:fmtDate(from)+(fmtDate(from)===fmtDate(to)?"":" – "+fmtDate(to))};
+}
+function inRange(ts,r){ return ts>=r.from&&ts<=r.to; }
+function dateInputVal(ts){ var d=new Date(ts);
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function shiftExpectedCash(sh){
+  var cashIn=0, cashOut=0;
+  S.ledger.forEach(function(e){
+    if(isIncome(e)&&(e.method||"Cash")==="Cash"&&(e.shiftId===sh.id||(!e.shiftId&&e.ts>=sh.openedAt)))
+      cashIn+=incomeOf(e);
+  });
+  S.expenses.forEach(function(e){
+    if((e.method||"Cash")==="Cash"&&(e.shiftId===sh.id||(!e.shiftId&&e.ts>=sh.openedAt)))
+      cashOut+=Number(e.amount)||0;
+  });
+  return {cashIn:cashIn,cashOut:cashOut,expected:(Number(sh.openingCash)||0)+cashIn-cashOut};
+}
+function viewReports(){
+  var r=reportRange();
+  var payments=S.ledger.filter(function(e){return isIncome(e)&&inRange(e.ts,r);});
+  var income=payments.reduce(function(x,e){return x+incomeOf(e);},0);
+  var expenses=S.expenses.filter(function(e){return inRange(e.ts,r);});
+  var expTotal=expenses.reduce(function(x,e){return x+e.amount;},0);
+  var bills=S.bills.filter(function(b){return inRange(b.ts,r);});
+  var byTable={}, byMethod={}, best={}, peak={};
+  payments.forEach(function(e){
+    var t=e.table==null?(e.type==="pack"?"Frame packs":"Account / settlement"):tableName(e.table);
+    byTable[t]=(byTable[t]||0)+incomeOf(e);
+    byMethod[e.method||"Cash"]=(byMethod[e.method||"Cash"]||0)+incomeOf(e);
+    var h=new Date(e.ts).getHours();
+    peak[h]=peak[h]||{games:0,income:0}; peak[h].income+=incomeOf(e);
+  });
+  bills.forEach(function(b){
+    var h=new Date(b.ts).getHours();
+    peak[h]=peak[h]||{games:0,income:0}; peak[h].games++;
+    (b.canteen||[]).forEach(function(c){
+      best[c.name]=best[c.name]||{qty:0,amount:0};
+      best[c.name].qty+=c.qty; best[c.name].amount+=c.price*c.qty;
+    });
+  });
+  var bestList=Object.keys(best).map(function(k){return {name:k,qty:best[k].qty,amount:best[k].amount};})
+    .sort(function(a,b){return b.qty-a.qty;});
+  var peakHours=Object.keys(peak).map(Number).sort(function(a,b){return a-b;});
+  var maxPeak=Math.max(1,peakHours.reduce(function(x,h){return Math.max(x,peak[h].games);},0));
+  function hourLabel(h){ var ap=h<12?"AM":"PM", hh=h%12||12; return hh+":00 "+ap; }
+  var dueList=S.players.map(function(pl){return {p:pl,b:balance(pl.id)};})
+    .filter(function(x){return x.b.amount>0||x.b.frames>0;})
+    .sort(function(a,b){return b.b.amount-a.b.amount;});
+  var advance=S.players.map(function(pl){return {p:pl,b:balance(pl.id)};})
+    .filter(function(x){return x.b.amount<0||x.b.frames<0;});
+  var presets=[["today","Today"],["week","This Week"],["month","This Month"],["custom","Custom"]];
+  var html='<h2 class="section-title">Reports <span class="muted small">— '+esc(r.label)+'</span></h2>'+
+    '<div class="chips">'+presets.map(function(x){
+      return '<button class="chipbtn'+(ui.reportPreset===x[0]?" sel":"")+'" data-action="rep-preset" data-v="'+x[0]+'">'+x[1]+'</button>';
+    }).join("")+'</div>';
+  if(ui.reportPreset==="custom"){
+    html+='<div class="cols2" style="max-width:520px;margin-top:12px">'+
+      '<div><label class="f" for="rep-from">From</label><input type="date" id="rep-from" value="'+(ui.reportFrom||dateInputVal(r.from))+'"></div>'+
+      '<div><label class="f" for="rep-to">To</label><input type="date" id="rep-to" value="'+(ui.reportTo||dateInputVal(r.to))+'"></div></div>';
+  }
+  html+='<div class="btnrow"><button class="btn primary" data-action="export-csv">⬇ Export CSV (Excel)</button></div>';
+  html+='<div class="statgrid" style="margin-top:16px">'+
+    '<div class="card stat"><div class="k">Income (payments received)</div><div class="v">'+rs(income)+'</div><div class="small muted">'+payments.length+' payments</div></div>'+
+    '<div class="card stat"><div class="k">Bills made</div><div class="v">'+bills.length+'</div><div class="small muted">total '+rs(bills.reduce(function(x,b){return x+b.total;},0))+'</div></div>'+
+    '<div class="card stat"><div class="k">Expenses</div><div class="v">'+rs(expTotal)+'</div><div class="small muted">'+expenses.length+' entries</div></div>'+
+    '<div class="card stat"><div class="k">Net (income − expenses)</div><div class="v">'+rs(income-expTotal)+'</div></div></div>';
+  html+='<div class="cols2" style="margin-top:14px;align-items:start">';
+  html+='<div class="card"><h3>Table-wise income</h3>'+
+    (Object.keys(byTable).length?Object.keys(byTable).map(function(k){
+      return '<div class="kv"><span>'+esc(k)+'</span><strong>'+rs(byTable[k])+'</strong></div>';}).join("")
+      :'<p class="muted small">No payment was received in this period.</p>')+
+    '<h3 style="margin-top:16px">Payment method</h3>'+
+    (Object.keys(byMethod).length?Object.keys(byMethod).map(function(k){
+      return '<div class="kv"><span>'+esc(k)+'</span><strong>'+rs(byMethod[k])+'</strong></div>';}).join("")
+      :'<p class="muted small">—</p>')+
+    '<h3 style="margin-top:16px">Canteen best sellers</h3>'+
+    (bestList.length?bestList.map(function(x){
+      return '<div class="kv"><span>'+esc(x.name)+' <span class="muted tiny">× '+x.qty+'</span></span><strong>'+rs(x.amount)+'</strong></div>';}).join("")
+      :'<p class="muted small">No canteen sales in this period.</p>')+'</div>';
+  html+='<div class="card"><h3>Peak hours</h3>'+
+    (peakHours.length?peakHours.map(function(h){
+      return '<div class="bar-row"><span>'+hourLabel(h)+'</span>'+
+        '<span class="bar-track"><span class="bar-fill" style="display:block;width:'+Math.round(peak[h].games/maxPeak*100)+'%"></span></span>'+
+        '<span>'+peak[h].games+' games · '+rs(peak[h].income)+'</span></div>';}).join("")
+      :'<p class="muted small">No games or income in this period.</p>')+
+    '<h3 style="margin-top:16px">Canteen stock</h3>'+
+    S.settings.canteen.map(function(c){
+      return '<div class="kv"><span>'+esc(c.name)+' <span class="muted tiny">'+rs(c.price)+'</span></span>'+stockBadge(c)+'</div>';
+    }).join("")+'</div></div>';
+  html+='<div class="card" style="margin-top:14px"><h3>Expenses</h3>'+
+    (expenses.length?expenses.slice().reverse().map(function(e){
+      return '<div class="kv"><span>'+esc(e.title)+' <span class="muted tiny">'+fmtDT(e.ts)+' · '+esc(e.method||"Cash")+'</span></span><span><strong>'+rs(e.amount)+'</strong> '+
+      '<button class="btn sm danger" data-action="del-expense" data-id="'+e.id+'" style="min-height:36px">✕</button></span></div>';}).join("")
+      :'<p class="muted small">No expenses in this period.</p>')+
+    '<div class="cols3"><div><label class="f" for="exp-title">Expense</label><input type="text" id="exp-title" placeholder="Example: tea supplies, electricity"></div>'+
+    '<div><label class="f" for="exp-amount">Amount (Rs)</label><input type="number" id="exp-amount" inputmode="numeric" min="0"></div>'+
+    '<div><label class="f" for="exp-method">Paid by</label><select id="exp-method">'+
+    ["Cash","JazzCash","Easypaisa","Bank"].map(function(x){return "<option>"+x+"</option>";}).join("")+'</select></div></div>'+
+    '<div class="btnrow"><button class="btn" data-action="add-expense">Add expense</button></div></div>';
+  html+='<h2 class="section-title">Balance due list — frames and amount remaining for each player</h2><div class="card">';
+  html+= dueList.length? dueList.map(function(x){
+    return '<div class="listitem"><div class="avatar">'+esc(x.p.name.charAt(0).toUpperCase())+'</div>'+
+      '<div style="flex:1;min-width:0"><strong>'+esc(x.p.name)+'</strong><div class="small muted">'+
+      fmtFrames(x.b.frames)+' frames remaining'+(x.p.phone?" · "+esc(x.p.phone):"")+'</div></div>'+
+      '<strong class="pos">'+rs(x.b.amount)+'</strong>'+
+      '<button class="btn sm" data-action="settle-player" data-id="'+x.p.id+'">Settle all</button>'+
+      '<button class="btn sm" data-action="open-player" data-id="'+x.p.id+'">Account</button></div>';
+  }).join("") : '<p class="muted">Nobody has a balance due. All accounts are clear. 🎉</p>';
+  if(advance.length){
+    html+='<h3 style="margin-top:16px">Players with advance</h3>'+advance.map(function(x){
+      return '<div class="kv"><span>'+esc(x.p.name)+'</span><span class="badge b-adv">Advance '+
+        fmtFrames(Math.abs(x.b.frames))+' frames · '+rs(Math.abs(x.b.amount))+'</span></div>';}).join("");
+  }
+  html+='</div>';
+  /* shift handover */
+  html+='<h2 class="section-title">Shift handover</h2><div class="card">';
+  if(S.currentShift){
+    var sh=S.currentShift, ex=shiftExpectedCash(sh);
+    html+='<div class="row spread"><strong>Shift open — '+esc(sh.staff||"Counter")+'</strong>'+
+      '<span class="badge b-play">Since '+fmtDT(sh.openedAt)+'</span></div>'+
+      (sh.handedOverBy?'<div class="small muted">Handed over by: '+esc(sh.handedOverBy)+'</div>':"")+
+      '<div class="kv"><span>Opening cash</span><strong>'+rs(sh.openingCash)+'</strong></div>'+
+      '<div class="kv"><span>Cash received this shift</span><strong>'+rs(ex.cashIn)+'</strong></div>'+
+      '<div class="kv"><span>Cash expenses this shift</span><strong>−'+rs(ex.cashOut)+'</strong></div>'+
+      '<div class="kv"><span>Expected cash in drawer</span><strong>'+rs(ex.expected)+'</strong></div>'+
+      '<label class="f" for="shift-counted">Counted cash now (Rs)</label>'+
+      '<input type="number" id="shift-counted" inputmode="numeric" min="0" style="max-width:280px">'+
+      '<p class="small" id="shift-diff"></p>'+
+      '<div class="btnrow"><button class="btn gold" data-action="close-shift">Close shift</button></div>';
+  }else{
+    html+='<p class="small muted">Open a shift when staff takes over the counter. Payments and settlements will be recorded against the shift, and closing compares counted cash with expected cash.</p>'+
+      '<div class="cols3"><div><label class="f" for="shift-staff">Staff name</label><input type="text" id="shift-staff" placeholder="Example: Ali"></div>'+
+      '<div><label class="f" for="shift-from">Handed over by</label><input type="text" id="shift-from" placeholder="Example: Owner"></div>'+
+      '<div><label class="f" for="shift-opening">Opening cash (Rs)</label><input type="number" id="shift-opening" inputmode="numeric" min="0" value="0"></div></div>'+
+      '<div class="btnrow"><button class="btn primary" data-action="open-shift">Open shift</button></div>';
+  }
+  if(S.shifts.length){
+    html+='<h3 style="margin-top:16px">Shift history</h3>'+
+      S.shifts.slice().reverse().slice(0,15).map(function(sh2){
+        if(sh2.countedCash==null)
+          return '<div class="kv"><span>'+fmtDT(sh2.ts)+'</span><span class="small">Income '+rs(sh2.income)+
+            ' · Expenses '+rs(sh2.expenses)+' · <strong>Net '+rs(sh2.net)+'</strong></span></div>';
+        var diff=sh2.difference||0;
+        return '<div class="kv"><span>'+fmtDT(sh2.closedAt||sh2.ts)+' · '+esc(sh2.staff||"Counter")+
+          '<div class="tiny muted">Opened '+fmtDT(sh2.openedAt)+' · opening '+rs(sh2.openingCash)+
+          (sh2.handedOverBy?" · handed over by "+esc(sh2.handedOverBy):"")+'</div></span>'+
+          '<span class="small" style="text-align:right">Expected '+rs(sh2.expectedCash)+' · Counted '+rs(sh2.countedCash)+'<br>'+
+          (diff<0?'<span class="badge b-out">Shortage '+rs(Math.abs(diff))+'</span>'
+            :diff>0?'<span class="badge b-low">Excess '+rs(diff)+'</span>'
+            :'<span class="badge b-clear">Cash exact ✓</span>')+'</span></div>';
+      }).join("");
+  }
+  html+='</div>';
+  html+='<h2 class="section-title">Bills in this period</h2><div class="card">';
+  html+= bills.length? bills.slice().reverse().slice(0,60).map(function(b){
+    return '<div class="listitem"><div style="flex:1;min-width:0"><strong>'+esc(tableName(b.table))+' · '+esc(b.matchLabel)+'</strong>'+
+      '<div class="small muted">'+fmtDT(b.ts)+' · '+esc(b.teamA)+' vs '+esc(b.teamB)+'</div></div>'+
+      '<div style="text-align:right"><strong>'+rs(b.total)+'</strong><div class="small muted">received '+rs(b.paid)+
+      ((b.remainingAfter!=null?b.remainingAfter:b.total-b.paid)>0?' · balance due '+rs(b.remainingAfter!=null?b.remainingAfter:b.total-b.paid):"")+'</div></div>'+
+      '<button class="btn sm" data-action="show-bill" data-id="'+b.id+'">Slip</button></div>';
+  }).join("") : '<p class="muted">No bill was made in this period.</p>';
+  html+='</div>';
+  return html;
+}
+function csvCell(v){
+  v=String(v==null?"":v);
+  return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;
+}
+function exportReportsCSV(){
+  var r=reportRange(), rows=[];
+  function line(){ rows.push(Array.prototype.slice.call(arguments).map(csvCell).join(",")); }
+  var payments=S.ledger.filter(function(e){return isIncome(e)&&inRange(e.ts,r);});
+  var expenses=S.expenses.filter(function(e){return inRange(e.ts,r);});
+  var bills=S.bills.filter(function(b){return inRange(b.ts,r);});
+  var income=payments.reduce(function(x,e){return x+incomeOf(e);},0);
+  var expTotal=expenses.reduce(function(x,e){return x+e.amount;},0);
+  line(S.settings.clubName+" — Report",r.label);
+  line("Income (Rs)",income); line("Expenses (Rs)",expTotal); line("Net (Rs)",income-expTotal);
+  line("Bills made",bills.length); line("");
+  line("PAYMENTS"); line("Date","Time","Player","Type","Method","Table","Amount (Rs)","Note");
+  payments.slice().sort(function(a,b){return a.ts-b.ts;}).forEach(function(e){
+    line(fmtDate(e.ts),fmtTime(e.ts),playerName(e.playerId),e.type,e.method||"Cash",
+      e.table==null?"":tableName(e.table),incomeOf(e),legacyNote(e.note)||"");
+  });
+  line(""); line("BILLS");
+  line("Date","Time","Table","Match","Players","Score","Frames","Canteen (Rs)","Discount (Rs)","Total (Rs)","Paid (Rs)","Balance due (Rs)","Method","Player charges");
+  bills.slice().sort(function(a,b){return a.ts-b.ts;}).forEach(function(b){
+    var perPlayer=(b.breakdown||[]).filter(rowInvolved).map(function(r){
+      return r.name+": "+(r.currentFrames>0?"lost "+fmtFrames(r.currentFrames)+" frames"
+        :r.currentFrames<0?"won, "+fmtFrames(Math.abs(r.currentFrames))+" deducted":"no frames")+
+        ", today Rs "+(r.currentAmount-r.discount)+
+        (r.prevAmount?", previous Rs "+r.prevAmount:"")+
+        ", total Rs "+r.netAmount+", paid Rs "+(r.paidAlloc||0)+
+        ", remaining Rs "+Math.max(0,r.netAmount-(r.paidAlloc||0));
+    }).join("; ");
+    line(fmtDate(b.ts),fmtTime(b.ts),tableName(b.table),b.matchLabel,b.teamA+" vs "+b.teamB,
+      b.score||"",b.loserPlus,b.canteenAmt||0,b.discount||0,b.total,b.paid,
+      b.remainingAfter!=null?b.remainingAfter:b.total-b.paid,b.method||"",perPlayer);
+  });
+  line(""); line("CANTEEN BEST SELLERS"); line("Item","Qty sold","Amount (Rs)","Stock left");
+  var best={};
+  bills.forEach(function(b){ (b.canteen||[]).forEach(function(c){
+    best[c.name]=best[c.name]||{qty:0,amount:0}; best[c.name].qty+=c.qty; best[c.name].amount+=c.price*c.qty; }); });
+  Object.keys(best).sort(function(a,b){return best[b].qty-best[a].qty;}).forEach(function(k){
+    var item=canteenItemByName(k);
+    line(k,best[k].qty,best[k].amount,item?(item.stock==null?"unlimited":item.stock):"");
+  });
+  line(""); line("PEAK HOURS"); line("Hour","Games","Income (Rs)");
+  var peak={};
+  payments.forEach(function(e){ var h=new Date(e.ts).getHours();
+    peak[h]=peak[h]||{games:0,income:0}; peak[h].income+=incomeOf(e); });
+  bills.forEach(function(b){ var h=new Date(b.ts).getHours();
+    peak[h]=peak[h]||{games:0,income:0}; peak[h].games++; });
+  Object.keys(peak).map(Number).sort(function(a,b){return a-b;}).forEach(function(h){
+    line(h+":00",peak[h].games,peak[h].income);
+  });
+  line(""); line("EXPENSES"); line("Date","Time","Title","Method","Amount (Rs)");
+  expenses.slice().sort(function(a,b){return a.ts-b.ts;}).forEach(function(e){
+    line(fmtDate(e.ts),fmtTime(e.ts),e.title,e.method||"Cash",e.amount);
+  });
+  line(""); line("BALANCES DUE (current)"); line("Player","Phone","Frames remaining","Amount due (Rs)");
+  S.players.map(function(pl){return {p:pl,b:balance(pl.id)};})
+    .filter(function(x){return x.b.amount>0||x.b.frames>0;})
+    .sort(function(a,b){return b.b.amount-a.b.amount;})
+    .forEach(function(x){ line(x.p.name,x.p.phone||"",x.b.frames,x.b.amount); });
+  var data="﻿"+rows.join("\r\n");
+  var filename="framekhata-report-"+dateInputVal(r.from)+"-to-"+dateInputVal(r.to)+".csv";
+  if(window.AndroidSave&&typeof window.AndroidSave.saveFile==="function"){
+    try{ window.AndroidSave.saveFile(filename,data); toast("Report saved: "+filename); return; }
+    catch(e){}
+  }
+  var blob=new Blob([data],{type:"text/csv;charset=utf-8"});
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(blob); a.download=filename;
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },400);
+  toast("Report downloaded: "+filename);
+}
+
+/* ---------- settings ---------- */
+function viewSettings(){
+  var st=S.settings;
+  if(st.staffPin && !ui.settingsUnlocked){
+    return '<h2 class="section-title">Settings</h2><div class="card" style="max-width:420px">'+
+      '<h3>🔒 Staff PIN</h3><p class="muted small">Enter the PIN to open Settings.</p>'+
+      '<label class="f" for="pin-input">PIN</label><input type="password" id="pin-input" inputmode="numeric">'+
+      '<div id="pin-err" class="small" style="color:var(--red);margin-top:8px"></div>'+
+      '<div class="btnrow"><button class="btn primary" data-action="unlock-settings">Open</button></div></div>';
+  }
+  var html='<h2 class="section-title">Settings Panel</h2>';
+  html+='<div class="card"><h3>Club and tables</h3>'+
+    '<label class="f" for="set-club">Club name</label><input type="text" id="set-club" value="'+esc(st.clubName)+'">'+
+    '<label class="f" for="set-tables">Number of tables</label><input type="number" id="set-tables" min="1" max="30" value="'+st.tableCount+'">'+
+    '<div id="set-table-rows">'+tableSettingRows()+'</div></div>';
+  html+='<div class="card" style="margin-top:14px"><h3>Frame rates</h3><div class="cols3">'+
+    [15,10,6].map(function(b){
+      return '<div><label class="f" for="set-rate-'+b+'">'+b+' ball (Rs/frame)</label>'+
+        '<input type="number" id="set-rate-'+b+'" min="0" inputmode="numeric" value="'+st.rates[String(b)]+'"></div>';
+    }).join("")+'</div>'+
+    '<div class="cols2"><div><label class="f" for="set-century">Century rate (Rs/min)</label>'+
+    '<input type="number" id="set-century" min="0" inputmode="numeric" value="'+st.centuryRate+'"></div>'+
+    '<div><label class="f" for="set-doubles-rate">Doubles rate</label><select id="set-doubles-rate">'+
+    '<option value="same"'+(st.doublesRate==="same"?" selected":"")+'>Same as singles</option>'+
+    '<option value="double"'+(st.doublesRate==="double"?" selected":"")+'>Double</option></select></div></div>'+
+    '<p class="small muted">Changing a rate will not change amounts already in accounts — the rate is locked when frames are added.</p></div>';
+  html+='<div class="card" style="margin-top:14px"><h3>Frame charging rules</h3>'+
+    '<div class="bill" style="margin:12px 0">'+
+    '<div class="line"><span>Normal Frames</span><span>Each player pays <strong>frames he lost</strong> × frame rate</span></div>'+
+    [1,3,5,7,9,11].map(function(n){
+      var f=bestOfFrames(n,Math.ceil(n/2),Math.floor(n/2));
+      return '<div class="line"><span>'+(n===1?"Single Frame":"Best of "+n)+'</span><span>Loser <strong>+'+f.loserPlus+
+        ' frames</strong> · Winner <strong>−'+f.winnerMinus+' frames</strong></span></div>';}).join("")+'</div>'+
+    '<label class="f" for="set-bestof-mode">Best-of loser frames (Normal Frames always charges frames lost)</label><select id="set-bestof-mode">'+
+    '<option value="fixed"'+(st.bestOfMode==="fixed"?" selected":"")+'>Fixed (Bo3 +2, Bo5 +3, Bo7 +4) — whatever the score</option>'+
+    '<option value="actual"'+(st.bestOfMode==="actual"?" selected":"")+'>Actual frames lost</option></select>'+
+    '<div class="switchrow"><div><div class="t">Winner deduction becomes an advance</div>'+
+    '<div class="d">ON: if the account is at zero and the player wins Bo3, it becomes a −1 advance. OFF: the account stops at zero.</div></div>'+
+    '<label class="switch"><input type="checkbox" id="set-advance" '+(st.advanceOn?"checked":"")+'><span class="track"></span></label></div>'+
+    '<label class="f" for="set-billing">Best-of billing rule</label><select id="set-billing">'+
+    '<option value="loser"'+(st.billingRule==="loser"?" selected":"")+'>Loser pays (full)</option>'+
+    '<option value="split"'+(st.billingRule==="split"?" selected":"")+'>Both, half each</option></select>'+
+    '<label class="f" for="set-doubles-frames">Team frames in doubles (lost frames in Normal, loser/winner in Best-of)</label><select id="set-doubles-frames">'+
+    '<option value="split"'+(st.doublesFrames==="split"?" selected":"")+'>Split half and half between both players</option>'+
+    '<option value="captain"'+(st.doublesFrames==="captain"?" selected":"")+'>All on the captain</option></select></div>';
+  html+='<div class="card" style="margin-top:14px"><h3>Off-peak / student rate</h3>'+
+    '<div class="switchrow"><div><div class="t">Off-peak rate ON</div>'+
+    '<div class="d">A discount will apply to the frame rate during the set hours.</div></div>'+
+    '<label class="switch"><input type="checkbox" id="set-offpeak-on" '+(st.offPeak.enabled?"checked":"")+'><span class="track"></span></label></div>'+
+    '<div class="cols3"><div><label class="f" for="set-offpeak-from">From (time)</label><input type="time" id="set-offpeak-from" value="'+esc(st.offPeak.from)+'"></div>'+
+    '<div><label class="f" for="set-offpeak-to">To (time)</label><input type="time" id="set-offpeak-to" value="'+esc(st.offPeak.to)+'"></div>'+
+    '<div><label class="f" for="set-offpeak-pct">Discount %</label><input type="number" id="set-offpeak-pct" min="0" max="90" value="'+st.offPeak.percent+'"></div></div></div>';
+  html+='<div class="card" style="margin-top:14px"><h3>Canteen items and stock</h3>'+
+    '<p class="small muted">Stock deducts automatically when an item is added to a table bill, and comes back if the item is removed or the match is cancelled. Leave stock empty for unlimited (not tracked).</p>'+
+    '<div class="canteen-setrow small muted" style="font-weight:700"><span>Item</span><span>Price (Rs)</span><span>Stock qty</span><span></span></div>'+
+    '<div id="set-canteen">'+
+    st.canteen.map(function(c,i){
+      return '<div class="canteen-setrow">'+
+        '<input type="text" id="can-name-'+i+'" value="'+esc(c.name)+'" placeholder="Item">'+
+        '<input type="number" id="can-price-'+i+'" value="'+c.price+'" placeholder="Rs" inputmode="numeric">'+
+        '<input type="number" id="can-stock-'+i+'" value="'+(c.stock==null?"":c.stock)+'" placeholder="Unlimited" inputmode="numeric" min="0">'+
+        '<button class="btn danger" data-action="can-del" data-i="'+i+'" aria-label="Delete">✕</button></div>'+
+        '<div style="margin-top:4px">'+stockBadge(c)+'</div>';
+    }).join("")+'</div>'+
+    '<label class="f" for="set-low-stock" style="max-width:300px">Low-stock alert at or below (qty)</label>'+
+    '<input type="number" id="set-low-stock" min="0" inputmode="numeric" value="'+(st.lowStockThreshold==null?5:st.lowStockThreshold)+'" style="max-width:300px">'+
+    '<div class="btnrow"><button class="btn" data-action="can-add">＋ Add item</button></div></div>';
+  html+='<div class="card" style="margin-top:14px"><h3>Staff PIN</h3>'+
+    '<p class="small muted">'+(st.staffPin?"A PIN is set. Enter a new PIN to change it.":"No PIN is set. To set one, enter a PIN and save.")+'</p>'+
+    '<label class="f" for="set-pin">New PIN (leave empty to keep the current one)</label><input type="password" id="set-pin" inputmode="numeric" autocomplete="new-password">'+
+    (st.staffPin?'<div class="btnrow"><button class="btn danger" data-action="clear-pin">Remove PIN</button></div>':"")+'</div>';
+  html+='<div class="btnrow" style="margin-top:16px"><button class="btn primary block" data-action="save-settings">✓ Save settings</button></div>';
+  html+='<div class="card" style="margin-top:14px"><h3>Backup</h3>'+
+    '<p class="small muted">Data stays on this device (offline). Keep a backup file safe — '+
+    'import this same file to move to a new phone, or from web to Android.</p>'+
+    '<div class="btnrow"><button class="btn" data-action="export-backup">⬇ Backup export (JSON)</button>'+
+    '<label class="btn" for="import-file" style="cursor:pointer">⬆ Backup import</label>'+
+    '<input type="file" id="import-file" accept=".json,application/json" style="display:none"></div>'+
+    '<div class="btnrow"><button class="btn danger" data-action="reset-data">Delete all data</button></div></div>';
+  html+='<div class="notice" style="margin-top:14px"><strong>Plan:</strong> Free for up to 3 tables. '+
+    'Paid plan Rs 999/month per club (JazzCash / Easypaisa, manual) — for more tables and all features. '+
+    'You currently have '+st.tableCount+' tables set up.</div>';
+  return html;
+}
+function tableSettingRows(){
+  var st=S.settings, html="";
+  for(var t=0;t<st.tableCount;t++){
+    html+='<div class="setrow">'+
+      '<input type="text" id="set-tname-'+t+'" value="'+esc(tableName(t))+'" aria-label="Table name">'+
+      '<input type="number" id="set-trate-'+t+'" value="'+(st.tableRates[t]==null?"":st.tableRates[t])+
+        '" placeholder="Own rate (Rs)" inputmode="numeric" aria-label="Table rate">'+
+      '<button class="btn sm '+(st.tableClosed[t]?"danger":"")+'" data-action="toggle-closed" data-table="'+t+'">'+
+        (st.tableClosed[t]?"Closed — open it":"Open — close it")+'</button></div>';
+  }
+  return html+'<p class="small muted">Leave a table rate empty to use the ball rate (for example, a pro table can cost more and a regular table less).</p>';
+}
+function readSettingsForm(){
+  var st=S.settings;
+  st.clubName=val("set-club")||st.clubName;
+  var count=Math.min(30,Math.max(1,numVal("set-tables")||st.tableCount));
+  for(var t=0;t<st.tableCount;t++){
+    var nameEl=document.getElementById("set-tname-"+t), rateEl=document.getElementById("set-trate-"+t);
+    if(nameEl) st.tableNames[t]=nameEl.value.trim()||("Table "+(t+1));
+    if(rateEl) st.tableRates[t]=rateEl.value.trim()===""?null:Number(rateEl.value);
+  }
+  while(st.tableNames.length<count){ st.tableNames.push("Table "+(st.tableNames.length+1)); st.tableRates.push(null); st.tableClosed.push(false); }
+  st.tableCount=count;
+  [15,10,6].forEach(function(b){ st.rates[String(b)]=numVal("set-rate-"+b); });
+  st.centuryRate=numVal("set-century");
+  st.doublesRate=val("set-doubles-rate");
+  st.bestOfMode=val("set-bestof-mode");
+  st.advanceOn=document.getElementById("set-advance").checked;
+  st.billingRule=val("set-billing");
+  st.doublesFrames=val("set-doubles-frames");
+  st.offPeak={enabled:document.getElementById("set-offpeak-on").checked,
+    from:val("set-offpeak-from")||"10:00",to:val("set-offpeak-to")||"16:00",
+    percent:Math.min(90,Math.max(0,numVal("set-offpeak-pct")))};
+  st.canteen=st.canteen.map(function(c,i){
+    var stockEl=document.getElementById("can-stock-"+i);
+    var stock=!stockEl||stockEl.value.trim()===""?null:Math.max(0,Number(stockEl.value)||0);
+    return {name:val("can-name-"+i)||c.name, price:numVal("can-price-"+i), stock:stock};
+  }).filter(function(c){return c.name;});
+  var lowEl=document.getElementById("set-low-stock");
+  if(lowEl) st.lowStockThreshold=Math.max(0,Number(lowEl.value)||0);
+  var pin=val("set-pin");
+  if(pin) st.staffPin=pin;
+}
+function exportBackup(){
+  var data=JSON.stringify({app:"FrameKhata",version:1,exportedAt:new Date().toISOString(),state:S},null,2);
+  var filename="framekhata-backup-"+new Date().toISOString().slice(0,10)+".json";
+  if(window.AndroidSave && typeof window.AndroidSave.saveFile==="function"){
+    try{ window.AndroidSave.saveFile(filename,data); toast("Backup saved: "+filename); return; }
+    catch(e){ /* fall through to browser download */ }
+  }
+  var blob=new Blob([data],{type:"application/json"});
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(blob); a.download=filename;
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },400);
+  toast("Backup downloaded: "+filename);
+}
+function importBackup(file){
+  var reader=new FileReader();
+  reader.onload=function(){
+    try{
+      var parsed=JSON.parse(reader.result);
+      var st=parsed.state||parsed;
+      if(!st.settings||!Array.isArray(st.players)||!Array.isArray(st.ledger)) throw new Error("bad");
+      confirmSheet("Import backup?",
+        "This file has "+st.players.length+" players and "+st.ledger.length+" account entries. "+
+        "<strong>Your current data will be replaced by it.</strong> It is better to export a backup of your current data first.",
+        "Yes, import", function(){
+          S=normalizeState(st);
+          audit("Backup imported", st.players.length+" players, "+st.ledger.length+" account entries");
+          save(); ui.playerId=null; ui.settingsUnlocked=true; render();
+          toast("Backup imported");
+        }, true);
+    }catch(e){ toast("This is not a valid FrameKhata backup file"); }
+  };
+  reader.readAsText(file);
+}
+/* ---------- events ---------- */
+document.addEventListener("click",function(ev){
+  var el=ev.target.closest("[data-action]");
+  if(!el) return;
+  var a=el.getAttribute("data-action"), id=el.getAttribute("data-id");
+  if(a==="overlay"){ if(ev.target===el) closeSheet(); return; }
+  if(a==="nav"){ ui.screen=el.getAttribute("data-screen"); if(ui.screen!=="players") ui.playerId=null; render(); }
+  else if(a==="close-sheet") closeSheet();
+  else if(a==="confirm-yes"){ var cb=confirmCb; confirmCb=null; closeSheet(); if(cb) cb(); }
+  else if(a==="toggle-closed"){
+    var t=Number(el.getAttribute("data-table"));
+    if(activeMatchOnTable(t)){ toast("A match is in progress on this table"); return; }
+    S.settings.tableClosed[t]=!S.settings.tableClosed[t]; save(); render();
+  }
+  else if(a==="start-match") startMatchForm(Number(el.getAttribute("data-table")));
+  else if(a==="open-match") openMatch(id);
+  else if(a==="add-player") playerForm(null);
+  else if(a==="edit-player") playerForm(playerById(id));
+  else if(a==="save-player") savePlayer(id||null);
+  else if(a==="delete-player"){
+    var p=playerById(id), b=balance(id);
+    if(matchOfPlayer(id)){ toast("This player is playing; finish the match first"); return; }
+    confirmSheet("Delete player?",
+      esc(p.name)+" account: "+fmtFrames(b.frames)+" frames · "+rs(b.amount)+". Deleting will also remove the history.",
+      "Yes, delete", function(){
+        audit("Player deleted", p.name+" (account was "+fmtFrames(b.frames)+" frames · "+rs(b.amount)+")");
+        S.players=S.players.filter(function(x){return x.id!==id;});
+        S.ledger=S.ledger.filter(function(e){return e.playerId!==id;});
+        ui.playerId=null; save(); render(); toast("Player deleted");
+      }, true);
+  }
+  else if(a==="open-player"){ ui.screen="players"; ui.playerId=id; render(); }
+  else if(a==="back-players"){ ui.playerId=null; render(); }
+  else if(a==="record-payment") paymentForm(id);
+  else if(a==="save-payment") savePayment(id);
+  else if(a==="sm-doubles"){ startSel.doubles=el.getAttribute("data-v")==="1"; renderStartForm(true); }
+  else if(a==="sm-type"){ startSel.type="bo"; startSel.n=Number(el.getAttribute("data-n")); renderStartForm(true); }
+  else if(a==="sm-normal"){ startSel.type="normal"; renderStartForm(true); }
+  else if(a==="sm-century"){ startSel.type="century"; renderStartForm(true); }
+  else if(a==="sm-ball"){ startSel.ball=Number(el.getAttribute("data-b")); renderStartForm(true); }
+  else if(a==="sm-add-player"){
+    window._afterAddPlayer=function(){ renderStartForm(true); };
+    playerForm(null);
+  }
+  else if(a==="sm-start") doStartMatch();
+  else if(a==="frame-won") frameWon(id,el.getAttribute("data-side"));
+  else if(a==="frame-remove") frameRemove(id,el.getAttribute("data-side"));
+  else if(a==="checkout-confirm-winner"){
+    var mw=matchById(id);
+    if(mw){ mw.status="finished"; mw.winnerSide=el.getAttribute("data-side"); mw.custom=null;
+      save(); render(); checkoutForm(id); }
+  }
+  else if(a==="undo-frame"){
+    var m=matchById(id);
+    if(m&&m.log.length){ var last=m.log.pop(); if(last==="A") m.scoreA--; else m.scoreB--;
+      m.custom=null; updateMatchStatus(m);
+      save(); render(); openMatch(id); }
+  }
+  else if(a==="add-canteen") addCanteenForm(id);
+  else if(a==="canteen-qty"){
+    var mm=matchById(id), item=S.settings.canteen[Number(el.getAttribute("data-i"))];
+    var d=Number(el.getAttribute("data-d"));
+    var ex=mm.canteen.filter(function(x){return x.name===item.name;})[0];
+    if(d>0){
+      if(item.stock!=null&&item.stock<=0){ toast(item.name+" is out of stock"); return; }
+      if(item.stock!=null) item.stock--;
+      if(ex) ex.qty++;
+      else mm.canteen.push({name:item.name,price:item.price,qty:1,stockItem:item.name});
+      if(item.stock!=null&&item.stock<=(Number(S.settings.lowStockThreshold)||5))
+        toast(item.name+": low stock, "+item.stock+" left");
+    }else if(ex){
+      ex.qty--;
+      if(item.stock!=null) item.stock++;
+      if(ex.qty<=0) mm.canteen=mm.canteen.filter(function(x){return x!==ex;});
+    }
+    save(); render(); addCanteenForm(id);
+  }
+  else if(a==="can-custom-add"){
+    var m2=matchById(id), nm=val("can-custom-name"), pr=numVal("can-custom-price");
+    if(!nm||pr<=0){ toast("Enter the item name and price"); return; }
+    m2.canteen.push({name:nm,price:pr,qty:1}); save(); addCanteenForm(id);
+  }
+  else if(a==="change-table") changeTableForm(id);
+  else if(a==="do-change-table"){
+    var m3=matchById(id); m3.table=Number(el.getAttribute("data-table"));
+    save(); render(); toast("Match moved to "+tableName(m3.table)); openMatch(id);
+  }
+  else if(a==="cancel-match") cancelMatchForm(id);
+  else if(a==="cancel-no-charge"){
+    var m4=matchById(id);
+    if(m4){
+      restoreCanteenStock(m4.canteen);
+      audit("Match cancelled", tableName(m4.table)+" "+matchLabel(m4)+" "+teamNames(m4.teamA)+
+        " vs "+teamNames(m4.teamB)+" — no charge, canteen stock restored");
+    }
+    S.matches=S.matches.filter(function(x){return x.id!==id;});
+    save(); closeSheet(); render();
+    toast("Match cancelled, no charge was applied. "+(m4?tableName(m4.table)+" is free.":""));
+  }
+  else if(a==="cancel-bill-played"||a==="checkout-both"){
+    var m5=matchById(id);
+    if(m5.type==="century"||m5.type==="normal"){ checkoutForm(id); }
+    else if(m5.scoreA===m5.scoreB){ m5.status="finished"; m5.custom={both:true}; save(); render(); checkoutForm(id); }
+    else{
+      m5.status="finished"; m5.winnerSide=m5.scoreA>m5.scoreB?"A":"B";
+      m5.custom={loserPlus:Math.max(m5.scoreA,m5.scoreB),winnerMinus:Math.min(m5.scoreA,m5.scoreB)};
+      save(); render(); checkoutForm(id);
+    }
+  }
+  else if(a==="checkout") checkoutForm(id);
+  else if(a==="co-paid-full"){
+    var x=currentCheckout(id);
+    checkoutBreakdown(x.m,x.c).forEach(function(r){
+      var inp=document.getElementById("co-paid-"+r.playerId);
+      if(inp){ inp.value=Math.max(0,r.netAmount); inp.setAttribute("data-touched","0"); }
+    });
+    updateCheckoutSummary(id);
+  }
+  else if(a==="co-paid-zero"){
+    document.querySelectorAll(".co-paid-input").forEach(function(inp){
+      inp.value=0; inp.setAttribute("data-touched","1");
+    });
+    updateCheckoutSummary(id);
+  }
+  else if(a==="co-save") saveCheckout(id);
+  else if(a==="show-bill") showBill(id);
+  else if(a==="copy-bill"){
+    var bill=S.bills.filter(function(x){return x.id===id;})[0];
+    if(bill){
+      document.getElementById("print-area").innerHTML=receiptHTML(bill);
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        navigator.clipboard.writeText(billText(bill)).then(function(){
+          toast("Slip copied — paste it anywhere");
+        },function(){ toast("Copy failed; please take a screenshot of the slip"); });
+      }else toast("Copy is not available on this device; please take a screenshot of the slip");
+    }
+  }
+  else if(a==="print-bill"){
+    var pb=S.bills.filter(function(x){return x.id===id;})[0];
+    if(pb) printTextReceipt(billText(pb),receiptHTML(pb));
+  }
+  else if(a==="settle-player") settlementForm(id);
+  else if(a==="set-save") saveSettlement(id);
+  else if(a==="set-paid-full"){
+    var sd=settlementData(id);
+    document.getElementById("set-paid").value=Math.max(0,sd.totalBefore-Math.max(0,numVal("set-discount")));
+    updateSettlementSummary(id);
+  }
+  else if(a==="set-paid-zero"){ document.getElementById("set-paid").value=0;
+    var sb=document.querySelector('[data-action="set-save"]');
+    if(sb) updateSettlementSummary(sb.getAttribute("data-id")); }
+  else if(a==="print-settlement") printTextReceipt(lastSettlementText);
+  else if(a==="copy-settlement"){
+    if(navigator.clipboard&&navigator.clipboard.writeText)
+      navigator.clipboard.writeText(lastSettlementText).then(function(){toast("Settlement slip copied");},
+        function(){toast("Copy failed; please take a screenshot");});
+    else toast("Copy is not available on this device");
+  }
+  else if(a==="sell-pack") sellPackForm(id);
+  else if(a==="pack-save") savePack(id);
+  else if(a==="pack-preset"){
+    var pn=Number(el.getAttribute("data-n")), pr=S.settings.rates["15"]||150;
+    document.getElementById("pack-frames").value=pn;
+    document.getElementById("pack-amount").value=pn*pr;
+  }
+  else if(a==="rep-preset"){ ui.reportPreset=el.getAttribute("data-v"); render(); }
+  else if(a==="export-csv") exportReportsCSV();
+  else if(a==="open-shift"){
+    var staff=val("shift-staff"), fromName=val("shift-from"), opening=Math.max(0,numVal("shift-opening"));
+    S.currentShift={id:uid(),openedAt:Date.now(),staff:staff||"Counter",
+      handedOverBy:fromName,openingCash:opening};
+    audit("Shift opened", (staff||"Counter")+" took over"+(fromName?" from "+fromName:"")+
+      ", opening cash "+rs(opening));
+    save(); render(); toast("Shift opened for "+(staff||"Counter"));
+  }
+  else if(a==="add-expense"){
+    var title=val("exp-title"), amount=numVal("exp-amount");
+    if(!title||amount<=0){ toast("Enter the expense name and amount"); return; }
+    var expMethod=document.getElementById("exp-method")?val("exp-method"):"Cash";
+    S.expenses.push({id:uid(),ts:Date.now(),title:title,amount:amount,method:expMethod,shiftId:openShiftId()});
+    audit("Expense added", title+" — "+rs(amount)+" ("+expMethod+")");
+    save(); render(); toast("Expense added");
+  }
+  else if(a==="del-expense"){
+    S.expenses=S.expenses.filter(function(e){return e.id!==id;}); save(); render();
+  }
+  else if(a==="close-shift"){
+    if(!S.currentShift){ toast("No shift is open"); return; }
+    var sh=S.currentShift, ex=shiftExpectedCash(sh);
+    var countedEl=document.getElementById("shift-counted");
+    if(!countedEl||countedEl.value.trim()===""){ toast("Enter the counted cash first"); return; }
+    var counted=Math.max(0,Number(countedEl.value)||0);
+    var diff=counted-ex.expected;
+    var diffText=diff<0?"<strong>Shortage of "+rs(Math.abs(diff))+"</strong>"
+      :diff>0?"<strong>Excess of "+rs(diff)+"</strong>":"Cash is exact ✓";
+    confirmSheet("Close the shift?",
+      esc(sh.staff||"Counter")+" shift since "+fmtDT(sh.openedAt)+".<br>Opening cash <strong>"+rs(sh.openingCash)+
+      "</strong> + cash received <strong>"+rs(ex.cashIn)+"</strong> − cash expenses <strong>"+rs(ex.cashOut)+
+      "</strong> = expected <strong>"+rs(ex.expected)+"</strong>.<br>Counted: <strong>"+rs(counted)+
+      "</strong>. "+diffText+".",
+      "Close shift", function(){
+        var closed={id:sh.id,ts:Date.now(),openedAt:sh.openedAt,closedAt:Date.now(),
+          staff:sh.staff,handedOverBy:sh.handedOverBy,openingCash:sh.openingCash,
+          cashIn:ex.cashIn,cashOut:ex.cashOut,expectedCash:ex.expected,
+          countedCash:counted,difference:diff,
+          income:ex.cashIn,expenses:ex.cashOut,net:ex.cashIn-ex.cashOut};
+        S.shifts.push(closed);
+        audit("Shift closed", (sh.staff||"Counter")+" shift: expected "+rs(ex.expected)+
+          ", counted "+rs(counted)+", "+(diff<0?"shortage "+rs(Math.abs(diff))
+          :diff>0?"excess "+rs(diff):"cash exact"));
+        S.currentShift=null;
+        save(); render();
+        toast("Shift closed. "+(diff<0?"Shortage "+rs(Math.abs(diff))
+          :diff>0?"Excess "+rs(diff):"Cash exact ✓"));
+      });
+  }
+  else if(a==="unlock-settings"){
+    if(val("pin-input")===S.settings.staffPin){ ui.settingsUnlocked=true; render(); }
+    else document.getElementById("pin-err").textContent="Incorrect PIN.";
+  }
+  else if(a==="clear-pin"){
+    confirmSheet("Remove the PIN?","Settings will open without a PIN.","Remove PIN",function(){
+      S.settings.staffPin=""; save(); render(); toast("PIN removed");
+    },true);
+  }
+  else if(a==="can-add"){ readSettingsForm(); S.settings.canteen.push({name:"",price:0,stock:null}); save(); render(); }
+  else if(a==="can-del"){ readSettingsForm(); S.settings.canteen.splice(Number(el.getAttribute("data-i")),1); save(); render(); }
+  else if(a==="save-settings"){
+    var beforeRates=JSON.stringify(S.settings.rates)+"|"+S.settings.centuryRate;
+    var beforeStock=S.settings.canteen.map(function(c){return c.name+"="+(c.stock==null?"unlimited":c.stock);}).join(", ");
+    readSettingsForm();
+    var afterRates=JSON.stringify(S.settings.rates)+"|"+S.settings.centuryRate;
+    var afterStock=S.settings.canteen.map(function(c){return c.name+"="+(c.stock==null?"unlimited":c.stock);}).join(", ");
+    audit("Settings changed", "Club "+S.settings.clubName+", "+S.settings.tableCount+" tables, 15-ball "+
+      rs(S.settings.rates["15"])+", 10-ball "+rs(S.settings.rates["10"])+", 6-ball "+rs(S.settings.rates["6"])+
+      ", century "+rs(S.settings.centuryRate)+"/min"+(beforeRates!==afterRates?" (rates changed)":""));
+    if(beforeStock!==afterStock)
+      audit("Stock edited", "Before: "+beforeStock+" → After: "+afterStock);
+    save(); render();
+    toast("Settings saved. Frame rate for 15 ball: "+rs(S.settings.rates["15"]));
+  }
+  else if(a==="export-backup") exportBackup();
+  else if(a==="reset-data"){
+    confirmSheet("Delete all data?",
+      "All players, accounts, bills and reports will be deleted <strong>permanently</strong>. "+
+      "It is better to export a backup first.",
+      "Yes, delete everything", function(){
+        S=defaultState(); audit("All data deleted","Fresh start from Settings");
+        ui.playerId=null; ui.settingsUnlocked=false; save(); render();
+        toast("Data deleted. Ready for a fresh start.");
+      }, true);
+  }
+});
+document.addEventListener("input",function(ev){
+  if(ev.target.id==="player-search"){
+    ui.search=ev.target.value;
+    var pos=ev.target.selectionStart;
+    render();
+    var el=document.getElementById("player-search");
+    if(el){ el.focus(); el.setSelectionRange(pos,pos); }
+  }
+  if(ev.target.id==="set-discount"||ev.target.id==="set-paid"){
+    var sbtn=document.querySelector('[data-action="set-save"]');
+    if(sbtn) updateSettlementSummary(sbtn.getAttribute("data-id"));
+  }
+  if(ev.target.id==="pack-frames"){
+    var amt=document.getElementById("pack-amount");
+    if(amt) amt.value=(Number(ev.target.value)||0)*(S.settings.rates["15"]||150);
+  }
+  if(ev.target.id==="shift-counted"&&S.currentShift){
+    var ex2=shiftExpectedCash(S.currentShift);
+    var diff2=(Number(ev.target.value)||0)-ex2.expected;
+    var el2=document.getElementById("shift-diff");
+    if(el2) el2.innerHTML=ev.target.value.trim()===""?""
+      :diff2<0?'<span class="badge b-out">Shortage '+rs(Math.abs(diff2))+'</span> expected '+rs(ex2.expected)
+      :diff2>0?'<span class="badge b-low">Excess '+rs(diff2)+'</span> expected '+rs(ex2.expected)
+      :'<span class="badge b-clear">Cash exact ✓</span> expected '+rs(ex2.expected);
+  }
+  if(ev.target.classList&&ev.target.classList.contains("co-paid-input"))
+    ev.target.setAttribute("data-touched","1");
+  if(ev.target.id==="co-discount"||
+     (ev.target.classList&&ev.target.classList.contains("co-paid-input"))){
+    var btn=document.querySelector('[data-action="co-save"]');
+    if(btn) updateCheckoutSummary(btn.getAttribute("data-id"));
+  }
+});
+document.addEventListener("change",function(ev){
+  if(ev.target.id==="rep-from"||ev.target.id==="rep-to"){
+    ui.reportPreset="custom";
+    var f=document.getElementById("rep-from"), t2=document.getElementById("rep-to");
+    ui.reportFrom=f?f.value:null; ui.reportTo=t2?t2.value:null;
+    if(ui.reportFrom&&ui.reportTo) render();
+  }
+  if(ev.target.id==="co-payer"){
+    var btn=document.querySelector('[data-action="co-save"]');
+    if(btn) updateCheckoutSummary(btn.getAttribute("data-id"),true);
+  }
+  if(ev.target.id==="co-method"){
+    var btn2=document.querySelector('[data-action="co-save"]');
+    if(btn2) updateCheckoutSummary(btn2.getAttribute("data-id"));
+  }
+  if(ev.target.id==="set-method"){
+    var sbtn2=document.querySelector('[data-action="set-save"]');
+    if(sbtn2) updateSettlementSummary(sbtn2.getAttribute("data-id"));
+  }
+  if(ev.target.id==="import-file"&&ev.target.files&&ev.target.files[0]){
+    importBackup(ev.target.files[0]); ev.target.value="";
+  }
+  if(ev.target.id==="set-tables"){
+    /* re-render table rows for the new count after saving current inputs */
+    readSettingsForm(); save(); render();
+  }
+});
+setInterval(function(){
+  document.querySelectorAll("[data-elapsed]").forEach(function(el){
+    el.textContent=elapsedText(Number(el.getAttribute("data-elapsed")));
+  });
+  if(ui.screen==="tables"&&!document.querySelector(".overlay")) renderChrome();
+},30000);
+
+/* Charging rule self-checks (console):
+   Best-of Bo3 +2/-1, Bo5 +3/-2, Bo7 +4/-3, single +1/0.
+   Normal 4-3 at Rs 120: A lost 3 = Rs 360, B lost 4 = Rs 480. */
+(function(){
+  var saved=S.settings.bestOfMode; S.settings.bestOfMode="fixed";
+  [[1,1,0],[3,2,1],[5,3,2],[7,4,3],[9,5,4],[11,6,5]].forEach(function(c){
+    var f=bestOfFrames(c[0],Math.ceil(c[0]/2),0);
+    console.assert(f.loserPlus===c[1]&&f.winnerMinus===c[2],
+      "Best of "+c[0]+" rule check failed",f);
+  });
+  S.settings.bestOfMode=saved;
+  var probe={type:"normal",table:0,teamA:["__a"],teamB:["__b"],
+    scoreA:4,scoreB:3,rate:120,canteen:[],custom:null};
+  var c=computeCheckout(probe,0,"A");
+  var byId={};
+  c.charges.forEach(function(ch){ byId[ch.playerId]=ch; });
+  console.assert(byId.__a&&byId.__a.frames===3&&byId.__a.amount===360&&
+    byId.__b&&byId.__b.frames===4&&byId.__b.amount===480&&c.winnerMinus===0,
+    "Normal Frames rule check failed",c);
+})();
+render();
+</script>
+</body>
+</html>
