@@ -372,6 +372,164 @@ var ui = { screen:"tables", playerId:null, search:"", settingsUnlocked:false, re
 var lastSettlementText="";
 var confirmCb = null;
 
+/* ---------- back navigation (mobile back button / browser back) ----------
+   Internal stack of screens and sheets: Tables -> Score -> Checkout, so
+   back walks to Score, then Tables, and only then may the app exit.
+   window.__fkBack() is called by the Android shell on hardware back:
+   it returns true when it handled the press, false only on the Tables
+   home screen with nothing open. The browser version keeps one extra
+   "trap" history entry while depth > 0 so the phone browser back button
+   and swipe-back run the same internal back instead of leaving the page.
+   All history calls are guarded: if the History API is restricted (for
+   example inside a sandboxed iframe) navigation still works in-app. */
+var navStack=[{screen:"tables",playerId:null,sheetKey:null,reopen:null,
+  fields:null,scrollY:0,sheetScroll:0}];
+var navForward=[];
+var navApplying=false;
+var histTrap=false, histBroken=false;
+function navTop(){ return navStack[navStack.length-1]; }
+function navDepth(){ return navStack.length-1; }
+function histPushTrap(){
+  if(histBroken||histTrap) return;
+  try{ history.pushState({fkTrap:1},""); histTrap=true; navForward=[]; }
+  catch(e){ histBroken=true; }
+}
+function histSyncAfterNav(){ if(navDepth()>0) histPushTrap(); }
+function snapshotFields(root){
+  if(!root) return null;
+  var out={};
+  root.querySelectorAll("input[id],select[id],textarea[id]").forEach(function(el){
+    if(el.type==="file"||el.type==="password") return;
+    out[el.id]={v:el.value,c:!!el.checked,t:el.getAttribute("data-touched")};
+  });
+  return out;
+}
+function restoreFields(fields){
+  if(!fields) return;
+  Object.keys(fields).forEach(function(id){
+    var el=document.getElementById(id); if(!el) return;
+    var f=fields[id];
+    if(el.type==="checkbox"||el.type==="radio") el.checked=!!f.c;
+    else el.value=f.v;
+    if(f.t!=null) el.setAttribute("data-touched",f.t);
+  });
+}
+/* Remember entered values + scroll of the screen/sheet being left, so
+   coming back to it does not lose what was typed. */
+function snapshotCurrent(){
+  var top=navTop();
+  top.scrollY=window.scrollY||0;
+  if(top.sheetKey){
+    var sheet=document.querySelector(".sheet");
+    top.fields=snapshotFields(document.getElementById("modal-root"));
+    top.sheetScroll=sheet?sheet.scrollTop:0;
+  }else{
+    top.fields=snapshotFields(document.getElementById("app"));
+  }
+}
+function refreshSheetSummary(sheetKey){
+  try{
+    var i=sheetKey.indexOf(":"), kind=sheetKey.slice(0,i), id=sheetKey.slice(i+1);
+    if(kind==="checkout") updateCheckoutSummary(id);
+    else if(kind==="settle") updateSettlementSummary(id);
+  }catch(e){}
+}
+function applyNavState(st){
+  navApplying=true;
+  try{
+    if(st.playerId&&!playerById(st.playerId)) st.playerId=null;
+    ui.screen=st.screen; ui.playerId=st.playerId;
+    render();
+    document.getElementById("modal-root").innerHTML="";
+    if(st.sheetKey&&(st.reopen||st.html)){
+      if(st.reopen) st.reopen();
+      else document.getElementById("modal-root").innerHTML=st.html;
+      restoreFields(st.fields);
+      refreshSheetSummary(st.sheetKey);
+      var sheet=document.querySelector(".sheet");
+      if(sheet&&st.sheetScroll) sheet.scrollTop=st.sheetScroll;
+    }else{
+      restoreFields(st.fields);
+      if(st.scrollY) window.scrollTo(0,st.scrollY);
+    }
+  }finally{ navApplying=false; }
+}
+function goBackInternal(){
+  if(navStack.length<=1) return false;
+  snapshotCurrent();
+  navForward.push(navStack.pop());
+  applyNavState(navTop());
+  return true;
+}
+/* Android shell: true = handled here, false = on Tables home, may exit. */
+window.__fkBack=function(){
+  if(navStack.length>1) return goBackInternal();
+  if(document.querySelector(".overlay")){ closeSheet(); return true; }
+  if(ui.screen!=="tables"||ui.playerId){
+    ui.screen="tables"; ui.playerId=null; render(); return true;
+  }
+  return false;
+};
+window.addEventListener("popstate",function(ev){
+  var isTrap=!!(ev.state&&ev.state.fkTrap);
+  if(histTrap){
+    /* Browser back popped our trap entry: run one internal back step. */
+    histTrap=false;
+    if(navDepth()>0){
+      goBackInternal();
+      if(navDepth()>0) histPushTrap(); /* re-arm trap; clears forward */
+      /* Back at Tables home: leave the trap popped so the next browser
+         back leaves the page and forward can redo one step. */
+    }else{
+      /* Already home (sheet was closed with its own button): this back
+         press is meant to leave, so continue out of the page. */
+      try{ history.back(); }catch(e){}
+    }
+  }else if(isTrap){
+    /* Browser forward back into the trap entry: redo one step. */
+    histTrap=true;
+    if(navForward.length){
+      snapshotCurrent();
+      var st=navForward.pop();
+      navStack.push(st);
+      applyNavState(st);
+    }
+  }
+});
+/* Go to a screen (tab, player account, ...), pushing it on the stack.
+   Going to a screen already in the stack (for example tapping the
+   Tables tab) returns to that entry instead of stacking a duplicate. */
+function navTo(screen,playerId){
+  if(playerId===undefined) playerId=screen==="players"?ui.playerId:null;
+  var top=navTop();
+  if(!top.sheetKey&&top.screen===screen&&(top.playerId||null)===(playerId||null)){
+    ui.screen=screen; ui.playerId=playerId; render(); return;
+  }
+  snapshotCurrent();
+  for(var i=navStack.length-1;i>=0;i--){
+    var st=navStack[i];
+    if(!st.sheetKey&&st.screen===screen&&(st.playerId||null)===(playerId||null)){
+      navStack.length=i+1; navForward=[];
+      applyNavState(st); histSyncAfterNav(); return;
+    }
+  }
+  navForward=[];
+  navStack.push({screen:screen,playerId:playerId,sheetKey:null,reopen:null,
+    fields:null,scrollY:0,sheetScroll:0});
+  ui.screen=screen; ui.playerId=playerId; render();
+  histSyncAfterNav();
+}
+/* Replace the current screen entry (for example after deleting the
+   player whose account was open, the entry becomes the players list). */
+function navReplace(screen,playerId){
+  if(navStack.length<=1&&!(screen==="tables"&&!playerId)){ navTo(screen,playerId); return; }
+  var top=navTop();
+  top.screen=screen; top.playerId=playerId; top.sheetKey=null;
+  top.reopen=null; top.fields=null; top.scrollY=0;
+  ui.screen=screen; ui.playerId=playerId; render();
+  histSyncAfterNav();
+}
+
 function playerById(id){ for(var i=0;i<S.players.length;i++) if(S.players[i].id===id) return S.players[i]; return null; }
 function playerName(id){ var p=playerById(id); return p?p.name:"(deleted)"; }
 function teamNames(ids){ return ids.map(playerName).join(" + "); }
@@ -716,11 +874,61 @@ function waLink(phone,text){
   return "https://wa.me/"+(d||"")+"?text="+encodeURIComponent(text);
 }
 /* ---------- modal helpers ---------- */
-function openSheet(html){
-  document.getElementById("modal-root").innerHTML =
-    '<div class="overlay" data-action="overlay"><div class="sheet" role="dialog" aria-modal="true">'+html+'</div></div>';
+/* Every sheet carries a key and a reopen function so the back button can
+   return to the previous sheet (Checkout -> Score, Next frame -> Score).
+   Reopening a sheet already in the stack (Keep ball, Back to match, ...)
+   returns to that entry. opts.replace discards the sheets below first
+   (result slips after save, so back never reopens a finished checkout);
+   opts.replaceTop swaps only the top sheet (confirm-result -> checkout). */
+function openSheet(html,key,reopen,opts){
+  /* Snapshot the screen/sheet being left BEFORE the new sheet replaces
+     it in the DOM, so its entered values survive a later back press. */
+  if(!navApplying&&key) snapshotCurrent();
+  var overlayHTML='<div class="overlay" data-action="overlay"><div class="sheet" role="dialog" aria-modal="true">'+html+'</div></div>';
+  document.getElementById("modal-root").innerHTML=overlayHTML;
+  if(navApplying||!key) return;
+  opts=opts||{};
+  if(opts.replace){
+    while(navStack.length>1&&navTop().sheetKey) navStack.pop();
+  }else if(opts.replaceTop&&navTop().sheetKey){
+    navStack.pop();
+  }
+  var top=navTop();
+  if(top.sheetKey===key&&top.screen===ui.screen&&(top.playerId||null)===(ui.playerId||null)){
+    if(reopen) top.reopen=reopen;
+    top.html=overlayHTML;
+    restoreFields(top.fields); /* keep typed values across the re-render */
+    refreshSheetSummary(key);
+    return; /* same sheet re-rendered (qty change, chip change, ...) */
+  }
+  for(var i=navStack.length-1;i>=0;i--){
+    var st=navStack[i];
+    if(st.sheetKey===key&&st.screen===ui.screen&&(st.playerId||null)===(ui.playerId||null)){
+      navStack.length=i+1; navForward=[];
+      if(reopen) st.reopen=reopen;
+      st.html=overlayHTML;
+      st.fields=null; st.sheetScroll=0; /* fresh render above, not a restore */
+      histSyncAfterNav(); return;
+    }
+  }
+  navForward=[];
+  navStack.push({screen:ui.screen,playerId:ui.playerId,sheetKey:key,
+    reopen:reopen||null,html:overlayHTML,fields:null,scrollY:0,sheetScroll:0});
+  histSyncAfterNav();
 }
-function closeSheet(){ document.getElementById("modal-root").innerHTML=""; }
+/* The sheet's own Close/Cancel button (and finishing a save) dismisses
+   sheets back to the underlying screen, exactly as before. The mobile
+   back button instead steps back one level via __fkBack above. */
+function closeSheet(){
+  document.getElementById("modal-root").innerHTML="";
+  if(navApplying) return;
+  var hadSheet=false;
+  while(navStack.length>1&&navTop().sheetKey){ navStack.pop(); hadSheet=true; }
+  if(hadSheet){
+    navForward=[];
+    ui.screen=navTop().screen; ui.playerId=navTop().playerId;
+  }
+}
 function sheetHead(title, sub){
   return '<div class="row"><div><h2>'+esc(title)+'</h2>'+(sub?'<div class="muted small">'+esc(sub)+'</div>':"")+
     '</div><button class="iconbtn close" data-action="close-sheet" aria-label="Close">✕</button></div>';
@@ -729,7 +937,8 @@ function confirmSheet(title, body, yesLabel, cb, danger){
   confirmCb=cb;
   openSheet(sheetHead(title)+'<p style="line-height:1.55">'+body+'</p>'+
     '<div class="btnrow"><button class="btn" data-action="close-sheet">No, go back</button>'+
-    '<button class="btn '+(danger?"danger":"primary")+'" data-action="confirm-yes">'+esc(yesLabel)+'</button></div>');
+    '<button class="btn '+(danger?"danger":"primary")+'" data-action="confirm-yes">'+esc(yesLabel)+'</button></div>',
+    "confirm:"+title,function(){ confirmSheet(title,body,yesLabel,cb,danger); });
 }
 function val(id){ var el=document.getElementById(id); return el?el.value.trim():""; }
 function numVal(id){ return Number(val(id))||0; }
@@ -742,7 +951,8 @@ function playerForm(p){
     '<div id="pf-err" class="small" style="color:var(--red);margin-top:8px"></div>'+
     '<div class="btnrow"><button class="btn" data-action="close-sheet">Cancel</button>'+
     '<button class="btn primary" data-action="save-player" data-id="'+(p?p.id:"")+'">Save</button></div>'+
-    (p?'<div class="btnrow"><button class="btn danger" data-action="delete-player" data-id="'+p.id+'">Delete player</button></div>':""));
+    (p?'<div class="btnrow"><button class="btn danger" data-action="delete-player" data-id="'+p.id+'">Delete player</button></div>':""),
+    "player-form:"+(p?p.id:"new"),function(){ playerForm(p); });
   setTimeout(function(){ var el=document.getElementById("pf-name"); if(el) el.focus(); },50);
 }
 function savePlayer(id){
@@ -778,7 +988,8 @@ function paymentForm(pid){
     '<label class="f" for="pay-note">Note (optional)</label><input type="text" id="pay-note" placeholder="Example: old balance">'+
     '<div id="pay-err" class="small" style="color:var(--red);margin-top:8px"></div>'+
     '<div class="btnrow"><button class="btn" data-action="close-sheet">Cancel</button>'+
-    '<button class="btn primary" data-action="save-payment" data-id="'+pid+'">Save payment</button></div>');
+    '<button class="btn primary" data-action="save-payment" data-id="'+pid+'">Save payment</button></div>',
+    "payment:"+pid,function(){ paymentForm(pid); });
 }
 function savePayment(pid){
   var amount=numVal("pay-amount"), method=val("pay-method"), rate=numVal("pay-rate")||S.settings.rates["15"];
@@ -799,7 +1010,7 @@ function startMatchForm(table){
   if(S.players.length<2){
     confirmSheet("Add players first",
       "A match needs at least 2 players. You have "+S.players.length+" player(s) so far. Add players first, then start a match on a table.",
-      "Add player", function(){ ui.screen="players"; ui.playerId=null; render(); playerForm(null); });
+      "Add player", function(){ navTo("players",null); playerForm(null); });
     return;
   }
   startSel={table:table,type:"bo",n:3,ball:15,doubles:false};
@@ -850,7 +1061,8 @@ function renderStartForm(keep){
     '<div class="notice" style="margin-top:16px">'+rule+'</div>'+
     '<div id="sm-err" class="small" style="color:var(--red);margin-top:8px"></div>'+
     '<div class="btnrow sheet-foot"><button class="btn" data-action="close-sheet">Cancel</button>'+
-    '<button class="btn primary" data-action="sm-start">▶ Start match</button></div>');
+    '<button class="btn primary" data-action="sm-start">▶ Start match</button></div>',
+    "start-match:"+s.table,function(){ renderStartForm(true); });
 }
 function doStartMatch(){
   var s=startSel, a=val("sm-a"), b=val("sm-b");
@@ -948,7 +1160,7 @@ function openMatch(id){
     '<button class="btn danger" data-action="cancel-match" data-id="'+m.id+'">Cancel match</button></div>'+
     '<div class="btnrow sheet-foot"><button class="btn gold block" data-action="checkout" data-id="'+m.id+'">💵 Checkout / Make bill'+
     (isFrameMatch(m)?" — final score "+m.scoreA+"-"+m.scoreB:"")+'</button></div>';
-  openSheet(head+body);
+  openSheet(head+body,"match:"+id,function(){ openMatch(id); });
 }
 function updateMatchStatus(m){
   if(m.type!=="bo") return;
@@ -975,7 +1187,8 @@ function nextFramePopup(m,side){
     ballButtonsHTML(m)+
     '<div class="btnrow"><button class="btn" data-action="next-keep" data-id="'+m.id+'">Keep '+
       currentBall(m)+' Ball</button>'+
-    '<button class="btn gold" data-action="checkout" data-id="'+m.id+'">Finish / Checkout</button></div>');
+    '<button class="btn gold" data-action="checkout" data-id="'+m.id+'">Finish / Checkout</button></div>',
+    "next-frame:"+m.id,function(){ var mm=matchById(m.id); if(mm) nextFramePopup(mm,side); });
 }
 function winningPopup(m){
   var f=bestOfFrames(m.n,Math.max(m.scoreA,m.scoreB),Math.min(m.scoreA,m.scoreB));
@@ -991,7 +1204,8 @@ function winningPopup(m){
     '<button class="btn gold" data-action="checkout" data-id="'+m.id+'">Finish / Checkout</button>'+
     '<button class="btn primary" data-action="next-keep" data-id="'+m.id+'">Add more scores</button></div>'+
     '<p class="muted small" style="margin:14px 0 0">Adding more? Choose the next frame ball type:</p>'+
-    ballButtonsHTML(m));
+    ballButtonsHTML(m),
+    "winning:"+m.id,function(){ var mm=matchById(m.id); if(mm) winningPopup(mm); });
 }
 function setNextBall(id,ball){
   var m=matchById(id); if(!m||!isFrameMatch(m)) return;
@@ -1061,7 +1275,8 @@ function addCanteenForm(id){
     '<input type="text" id="can-custom-name" placeholder="Item name"><input type="number" id="can-custom-price" placeholder="Price (Rs)" inputmode="numeric"></div>'+
     '<div class="btnrow"><button class="btn" data-action="can-custom-add" data-id="'+id+'">Add custom item</button>'+
     '<button class="btn" data-action="open-match" data-id="'+id+'">Back to match</button>'+
-    '<button class="btn primary" data-action="close-sheet">Done</button></div>');
+    '<button class="btn primary" data-action="close-sheet">Done</button></div>',
+    "canteen:"+id,function(){ addCanteenForm(id); });
 }
 function changeTableForm(id){
   var m=matchById(id), free=[];
@@ -1071,7 +1286,8 @@ function changeTableForm(id){
     (free.length?'<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
       free.map(function(t){return '<button class="btn" data-action="do-change-table" data-id="'+id+'" data-table="'+t+'">'+esc(tableName(t))+' (free)</button>';}).join("")+'</div>'
       :'<p class="muted">No other table is free.</p>')+
-    '<div class="btnrow"><button class="btn" data-action="open-match" data-id="'+id+'">Back</button></div>');
+    '<div class="btnrow"><button class="btn" data-action="open-match" data-id="'+id+'">Back</button></div>',
+    "change-table:"+id,function(){ changeTableForm(id); });
 }
 function cancelMatchForm(id){
   var m=matchById(id);
@@ -1081,7 +1297,8 @@ function cancelMatchForm(id){
     ' If you want to bill for the frames already played, choose the other option.</p>'+
     '<div class="btnrow"><button class="btn" data-action="open-match" data-id="'+id+'">Back</button>'+
     '<button class="btn" data-action="cancel-bill-played" data-id="'+id+'">Bill for frames played</button>'+
-    '<button class="btn danger" data-action="cancel-no-charge" data-id="'+id+'">Cancel — no charge</button></div>');
+    '<button class="btn danger" data-action="cancel-no-charge" data-id="'+id+'">Cancel — no charge</button></div>',
+    "cancel-match:"+id,function(){ cancelMatchForm(id); });
 }
 /* ---------- checkout / billing ---------- */
 function distributeFrames(ids,total,sign,kind,note,rate,charges,totalAmount,detail){
@@ -1513,7 +1730,7 @@ function checkoutForm(id){
         m.scoreA+'-'+m.scoreB+')</button>':"")+
       '<button class="btn" data-action="open-match" data-id="'+id+'">Back \u2014 add / correct scores</button>'+
       '<button class="btn danger" data-action="cancel-no-charge" data-id="'+id+'">Cancel match \u2014 no charge</button>'+
-      '</div>');
+      '</div>',"checkout-confirm:"+id,function(){ checkoutForm(id); });
     return;
   }
   if(m.type==="century" && !m.checkoutMinutes)
@@ -1545,7 +1762,9 @@ function checkoutForm(id){
           return '<button class="btn canteen" data-action="settle-player" data-id="'+pid+
             '">🧾 Settle all for '+esc(playerName(pid))+'</button>'; }).join("")+'</div>':"")+
     '<div class="btnrow sheet-foot"><button class="btn" data-action="open-match" data-id="'+id+'">Back \u2014 add / correct scores</button>'+
-    '<button class="btn primary" data-action="co-save" data-id="'+id+'">\u2713 Save bill and free the table</button></div>');
+    '<button class="btn primary" data-action="co-save" data-id="'+id+'">\u2713 Save bill and free the table</button></div>',
+    "checkout:"+id,function(){ checkoutForm(id); },
+    {replaceTop:navTop().sheetKey==="checkout-confirm:"+id||navTop().sheetKey==="cancel-match:"+id});
   updateCheckoutSummary(id);
 }
 function billLines(m,c,paidMap,method){
@@ -1787,7 +2006,8 @@ function showBill(billId){
     (b.payerPhone?'<a class="btn primary" target="_blank" rel="noopener" href="'+waLink(b.payerPhone,billText(b))+'">Send bill on WhatsApp</a>':"")+
     '<button class="btn gold" data-action="print-bill" data-id="'+b.id+'">🖨 Print slip (80mm)</button>'+
     '<button class="btn" data-action="copy-bill" data-id="'+b.id+'">📋 Copy slip</button>'+
-    '<button class="btn" data-action="close-sheet">Close</button></div>');
+    '<button class="btn" data-action="close-sheet">Close</button></div>',
+    "bill:"+b.id,function(){ showBill(billId); },{replace:true});
 }
 
 /* ---------- one settlement per player + frame packs ---------- */
@@ -1908,7 +2128,8 @@ function settlementForm(pid){
     '<label class="f" for="set-note">Note (optional)</label><input type="text" id="set-note" placeholder="Example: settled at counter">'+
     '<div class="final-line" id="set-remaining"></div>'+
     '<div class="btnrow sheet-foot"><button class="btn" data-action="close-sheet">Cancel</button>'+
-    '<button class="btn primary" data-action="set-save" data-id="'+pid+'">\u2713 Settle and close these items</button></div>');
+    '<button class="btn primary" data-action="set-save" data-id="'+pid+'">\u2713 Settle and close these items</button></div>',
+    "settle:"+pid,function(){ settlementForm(pid); });
   updateSettlementSummary(pid);
 }
 function updateSettlementSummary(pid){
@@ -2019,7 +2240,8 @@ function saveSettlement(pid){
     (p.phone?'<a class="btn primary" target="_blank" rel="noopener" href="'+waLink(p.phone,lastSettlementText)+'">Send on WhatsApp</a>':"")+
     '<button class="btn gold" data-action="print-settlement">🖨 Print slip (80mm)</button>'+
     '<button class="btn" data-action="copy-settlement">📋 Copy slip</button>'+
-    '<button class="btn" data-action="close-sheet">Close</button></div>');
+    '<button class="btn" data-action="close-sheet">Close</button></div>',
+    "settle-done:"+pid,null,{replace:true});
   toast("Settled for "+p.name+". "+(x.total-x.paid>0
     ?"Remaining: "+rs(x.total-x.paid)+"."
     :signedNet<0?"Payable by Club: "+rs(Math.abs(signedNet))+" advance."
@@ -2041,7 +2263,8 @@ function sellPackForm(pid){
     '<label class="f" for="pack-note">Note (optional)</label><input type="text" id="pack-note" placeholder="Example: monthly pack">'+
     '<div id="pack-err" class="small" style="color:var(--red);margin-top:8px"></div>'+
     '<div class="btnrow"><button class="btn" data-action="close-sheet">Cancel</button>'+
-    '<button class="btn primary" data-action="pack-save" data-id="'+pid+'">✓ Sell pack</button></div>');
+    '<button class="btn primary" data-action="pack-save" data-id="'+pid+'">✓ Sell pack</button></div>',
+    "pack:"+pid,function(){ sellPackForm(pid); });
 }
 function savePack(pid){
   var frames=numVal("pack-frames"), amount=numVal("pack-amount");
@@ -2500,7 +2723,8 @@ document.addEventListener("click",function(ev){
   if(!el) return;
   var a=el.getAttribute("data-action"), id=el.getAttribute("data-id");
   if(a==="overlay"){ if(ev.target===el) closeSheet(); return; }
-  if(a==="nav"){ ui.screen=el.getAttribute("data-screen"); if(ui.screen!=="players") ui.playerId=null; render(); }
+  if(a==="nav"){ var scr=el.getAttribute("data-screen");
+    navTo(scr,scr==="players"?ui.playerId:null); }
   else if(a==="close-sheet") closeSheet();
   else if(a==="confirm-yes"){ var cb=confirmCb; confirmCb=null; closeSheet(); if(cb) cb(); }
   else if(a==="toggle-closed"){
@@ -2522,11 +2746,11 @@ document.addEventListener("click",function(ev){
         audit("Player deleted", p.name+" (account was "+fmtFrames(b.frames)+" frames · "+rs(b.amount)+")");
         S.players=S.players.filter(function(x){return x.id!==id;});
         S.ledger=S.ledger.filter(function(e){return e.playerId!==id;});
-        ui.playerId=null; save(); render(); toast("Player deleted");
+        save(); navReplace("players",null); toast("Player deleted");
       }, true);
   }
-  else if(a==="open-player"){ ui.screen="players"; ui.playerId=id; render(); }
-  else if(a==="back-players"){ ui.playerId=null; render(); }
+  else if(a==="open-player"){ navTo("players",id); }
+  else if(a==="back-players"){ navTo("players",null); }
   else if(a==="record-payment") paymentForm(id);
   else if(a==="save-payment") savePayment(id);
   else if(a==="sm-doubles"){ startSel.doubles=el.getAttribute("data-v")==="1"; renderStartForm(true); }
