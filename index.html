@@ -182,6 +182,9 @@ button.century-card:active{background:var(--green-bg)}
   font-size:17px;font-weight:850;color:var(--ink)}
 .pointbtn:active{background:var(--green-bg)}
 .pointbtn:disabled{opacity:.45;cursor:not-allowed}
+.pointbtn.foul{border-color:var(--red);background:var(--red-bg);color:var(--red)}
+.pointbtn.foul:active{background:var(--surface)}
+.break-now .bnum.neg{color:var(--red)}
 .b-winner{background:var(--green-bg);color:var(--felt)}
 .b-loser{background:var(--red-bg);color:var(--red)}
 .mini-player{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
@@ -439,8 +442,11 @@ var ui = { screen:"tables", playerId:null, search:"", settingsUnlocked:false, re
 var lastSettlementText="";
 var confirmCb = null;
 /* Current (not yet submitted) Century break being marked in the popup:
-   {matchId, playerId, taps:[7,7,10]}. In-memory only — Cancel, close or
-   the back button discards it; only Submit adds it to the player's total. */
+   {matchId, playerId, taps:[7,7,10]}. A foul tap is stored negative
+   (Foul -> 7 pushes -7), so it subtracts from the current break and
+   Undo last tap / Clear handle fouls like any other tap. In-memory
+   only — Cancel, close or the back button discards it; only Submit
+   adds it to the player's total. */
 var centuryBreak = null;
 
 /* ---------- back navigation (mobile back button / browser back) ----------
@@ -1585,7 +1591,7 @@ function renderCenturyBreakPopup(){
   var id=centuryBreak.matchId, pid=centuryBreak.playerId;
   var m=matchById(id), cp=m?centuryEntry(m,pid):null;
   if(!m||!cp||cp.status!=="playing"||m.status==="finished"){ centuryBreak=null; return; }
-  var cur=centuryBreakTotal(), after=cp.score+cur;
+  var cur=centuryBreakTotal(), after=Math.max(0,cp.score+cur);
   var name=playerName(pid);
   openSheet(
     '<div class="row"><div><h2>'+esc(name)+' \u2014 mark break</h2>'+
@@ -1595,9 +1601,10 @@ function renderCenturyBreakPopup(){
       '<div class="muted small">Previous total score: <strong>'+cp.score+' / '+m.target+'</strong> \u00b7 '+
         esc(centuryBreaksText(cp))+'</div>'+
       '<div class="muted small" style="margin-top:10px">Current break</div>'+
-      '<div class="bnum">'+cur+'</div>'+
+      '<div class="bnum'+(cur<0?" neg":"")+'">'+cur+'</div>'+
       '<div class="small muted">'+(centuryBreak.taps.length
-        ?"Marked: "+centuryBreak.taps.map(function(x){return "+"+x;}).join(" ")
+        ?"Marked: "+centuryBreak.taps.map(function(x){
+            return x<0?"\u2212"+(-x):"+"+x;}).join(" ")
         :"Tap +2 to +7 or +10 for each ball potted in this break.")+'</div>'+
       '<div class="bafter">Total after submit: '+after+' / '+m.target+'</div>'+
       (cur>0&&after>=m.target?'<div class="small" style="margin-top:4px"><strong>Target reached \u2014 Submit will mark '+
@@ -1610,10 +1617,13 @@ function renderCenturyBreakPopup(){
     '<div class="btnrow">'+
       '<button class="btn" data-action="century-break-undo-tap" '+(centuryBreak.taps.length?"":"disabled")+'>\u21a9 Undo last tap</button>'+
       '<button class="btn" data-action="century-break-clear" '+(centuryBreak.taps.length?"":"disabled")+'>Clear</button></div>'+
+    '<div class="btnrow">'+
+      '<button class="btn danger block" data-action="century-foul-open" '+
+        'aria-label="Foul \u2014 minus points from current break">\u26a0 Foul \u2014 minus from current break</button></div>'+
     '<div class="btnrow sheet-foot">'+
       '<button class="btn" data-action="century-break-cancel">Cancel</button>'+
-      '<button class="btn primary" data-action="century-break-submit" '+(cur>0?"":"disabled")+'>\u2713 Submit break'+
-        (cur>0?" ("+cur+")":"")+'</button></div>',
+      '<button class="btn primary" data-action="century-break-submit" '+(centuryBreak.taps.length?"":"disabled")+'>\u2713 Submit break'+
+        (centuryBreak.taps.length?" ("+cur+")":"")+'</button></div>',
     "century-break:"+id+":"+pid,function(){ openCenturyBreak(id,pid); });
 }
 function centuryBreakTap(points){
@@ -1633,6 +1643,43 @@ function centuryBreakClear(){
   centuryBreak.taps=[];
   renderCenturyBreakPopup();
 }
+/* Foul sub-popup over the mark-break popup: the same 7 numbers, shown
+   negative. Selecting one subtracts it from the CURRENT break (stored
+   as a negative tap) and returns to the mark-break popup. Back button,
+   close, Cancel or tapping outside returns with no subtraction — the
+   foul sheet has its own nav key, so back pops only this popup and
+   the unsubmitted break below it is kept. */
+function renderCenturyFoulPopup(){
+  if(!centuryBreak) return;
+  var id=centuryBreak.matchId, pid=centuryBreak.playerId;
+  var m=matchById(id), cp=m?centuryEntry(m,pid):null;
+  if(!m||!cp||cp.status!=="playing"||m.status==="finished"){ centuryBreak=null; return; }
+  var cur=centuryBreakTotal();
+  openSheet(
+    '<div class="row"><div><h2>Foul \u2014 minus from current break</h2>'+
+    '<div class="muted small">'+esc(playerName(pid))+' \u00b7 '+esc(tableName(m.table))+
+      ' \u00b7 Current break: <strong>'+cur+'</strong></div></div>'+
+    '<button class="iconbtn close" data-action="century-foul-cancel" aria-label="Close without foul">\u2715</button></div>'+
+    '<p class="small muted" style="margin:12px 0 0">Select one number. It will minus from the current break.</p>'+
+    '<div class="pointbtns" style="margin-top:14px">'+[2,3,4,5,6,7,10].map(function(pts){
+      return '<button class="pointbtn foul" data-action="century-foul-pick" data-points="'+pts+
+        '" aria-label="Foul minus '+pts+' from current break">\u2212'+pts+'</button>';
+    }).join("")+'</div>'+
+    '<div class="btnrow sheet-foot">'+
+      '<button class="btn block" data-action="century-foul-cancel">Back \u2014 no foul</button></div>',
+    "century-foul:"+id+":"+pid,function(){ renderCenturyFoulPopup(); });
+}
+function centuryBreakFoul(points){
+  if(!centuryBreak) return;
+  points=Number(points)||0;
+  if([2,3,4,5,6,7,10].indexOf(points)<0) return;
+  centuryBreak.taps.push(-points); /* minus from current break; may go negative */
+  renderCenturyBreakPopup();
+}
+function centuryFoulCancel(){
+  if(!centuryBreak) return;
+  renderCenturyBreakPopup(); /* back to mark break, nothing subtracted */
+}
 function centuryBreakCancel(){
   if(!centuryBreak) return;
   var id=centuryBreak.matchId;
@@ -1648,15 +1695,21 @@ function centurySubmitBreak(){
   var points=centuryBreakTotal();
   var m=matchById(id); if(!m||!isMultiCentury(m)||m.status==="finished") return;
   var cp=centuryEntry(m,pid); if(!cp||cp.status!=="playing") return;
-  if(points<=0){ toast("Mark the break first, then press Submit"); return; }
+  if(!centuryBreak.taps.length){ toast("Mark the break first, then press Submit"); return; }
   centuryBreak=null;
+  if(points===0){ /* break and foul cancel out: no 0 in breaks history */
+    render(); reopenMatchKeepScroll(id);
+    toast(playerName(pid)+" break 0 submitted \u2014 total unchanged "+cp.score+" / "+m.target);
+    return;
+  }
   if(!Array.isArray(m.centuryLog)) m.centuryLog=[];
   if(!Array.isArray(cp.breaks)) cp.breaks=[];
   m.centuryLog.push({playerId:pid,points:points,break:points,prev:centurySnapshot(m)});
-  cp.score+=points;
+  cp.score=Math.max(0,cp.score+points); /* foul may take break negative; total never below 0 */
   cp.breaks.push(points);
-  var msg=playerName(pid)+" break "+points+" submitted \u00b7 total "+cp.score+" / "+m.target;
-  if(cp.score>=m.target){
+  var msg=playerName(pid)+(points<0?" foul ":" break ")+points+
+    " submitted \u00b7 total "+cp.score+" / "+m.target;
+  if(points>0&&cp.score>=m.target){
     cp.status="winner";
     cp.finishOrder=centuryWinners(m).length; /* includes this player now */
     msg="🏆 "+playerName(pid)+" reached "+cp.score+" \u2014 Winner "+cp.finishOrder;
@@ -3369,7 +3422,11 @@ document.addEventListener("click",function(ev){
   var el=ev.target.closest("[data-action]");
   if(!el) return;
   var a=el.getAttribute("data-action"), id=el.getAttribute("data-id");
-  if(a==="overlay"){ if(ev.target===el){ if(centuryBreak) centuryBreakCancel(); else closeSheet(); } return; }
+  if(a==="overlay"){ if(ev.target===el){
+    var topKey=navTop().sheetKey||"";
+    if(topKey.indexOf("century-foul:")===0) centuryFoulCancel(); /* outside foul popup: back to mark break */
+    else if(centuryBreak) centuryBreakCancel();
+    else closeSheet(); } return; }
   if(a==="nav"){ var scr=el.getAttribute("data-screen");
     navTo(scr,scr==="players"?ui.playerId:null); }
   else if(a==="close-sheet") closeSheet();
@@ -3434,6 +3491,9 @@ document.addEventListener("click",function(ev){
   else if(a==="century-break-undo-tap") centuryBreakUndoTap();
   else if(a==="century-break-clear") centuryBreakClear();
   else if(a==="century-break-cancel") centuryBreakCancel();
+  else if(a==="century-foul-open") renderCenturyFoulPopup();
+  else if(a==="century-foul-pick") centuryBreakFoul(el.getAttribute("data-points"));
+  else if(a==="century-foul-cancel") centuryFoulCancel();
   else if(a==="century-break-submit") centurySubmitBreak();
   else if(a==="century-undo") centuryUndo(id);
   else if(a==="century-resume") centuryResume(id);
