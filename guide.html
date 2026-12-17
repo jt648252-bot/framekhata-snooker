@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FrameKhata User Guide — How to Operate the Snooker Club Manager App</title>
-<meta name="description" content="Step-by-step user guide for FrameKhata Snooker Club Manager: tables, players, Normal and Best-of frames, 6/10/15 ball selection, checkout, canteen, shift handover, reports and backup.">
+<meta name="description" content="Step-by-step user guide for FrameKhata Snooker Club Manager: tables, players, Normal and Best-of frames, doubles full-fee rule, multi-player Century break scoring, 6/10/15 ball selection, checkout, canteen, shift handover, reports and backup.">
 <link rel="canonical" href="https://jt648252-bot.github.io/framekhata-snooker/guide.html">
 <meta name="theme-color" content="#0e5c2e">
 <style>
@@ -83,11 +83,12 @@
       <tr><td><b>Best of 3</b></td><td>Loser +2 frames, winner −1 frame advance.</td></tr>
       <tr><td><b>Best of 5</b></td><td>Loser +3 frames, winner −2 frames advance.</td></tr>
       <tr><td><b>Best of 7</b></td><td>Loser +4 frames, winner −3 frames advance.</td></tr>
-      <tr><td><b>Century</b></td><td>Pay by minutes played.</td></tr>
+      <tr><td><b>Century</b></td><td>Multiple players, decided score (default 100). Each player who reaches it is Winner; the last player is Loser and pays minutes × per-minute rate. Winners pay nothing.</td></tr>
     </table>
     <ol start="4">
       <li>Select the first frame ball type: <b>6 Ball, 10 Ball or 15 Ball</b>.</li>
     </ol>
+    <div class="tip"><b>Doubles / team — no split:</b> every player pays the full frame / Best-of fee. Example: team loses 3 Normal frames at Rs 150 — both players pay Rs 450 each. Best of 3 doubles: both losers +2 frames, both winners −1 advance. Single and Century doubles also charge full fee to each player.</div>
   </section>
 
   <section>
@@ -100,13 +101,26 @@
       <li>Wrong score? Use <b>Undo</b> before checkout. Scores can be added and corrected right up to checkout.</li>
     </ol>
     <div class="tip">In Normal Frames, every lost frame is charged at its own ball rate. Example: a lost 15 Ball frame is Rs 150, a lost 6 Ball frame is Rs 100.</div>
+    <h2 style="font-size:17px;margin-top:16px">Century — multiple players and break scoring</h2>
+    <ol>
+      <li>Start Century, <b>add multiple players</b> (2 to 10) and set the <b>decided score</b> to complete (default 100).</li>
+      <li>Every player has his own <b>card</b>: total / target, progress, Playing / Winner / Loser, and previous breaks, for example “Breaks: 24, 16”.</li>
+      <li><b>Click a player card</b> to open scoring. Mark the <b>current break</b> with <b>+2 +3 +4 +5 +6 +7 +10</b> (no +1). The popup shows the total after submit.</li>
+      <li>Tap <b>Submit</b> — the current break adds to his previous total and is saved in his breaks list. Example: total 40 (breaks 24, 16), break 24, Submit → total 64, breaks 24, 16, 24.</li>
+      <li>Cancel, Clear or Undo last tap fixes a wrong mark before Submit. “Undo last break” removes a submitted break.</li>
+      <li><b>Foul:</b> tap the red <b>Foul</b> button in the scoring popup and select one number (<b>−2, −3, −4, −5, −6, −7 or −10</b>). The foul popup closes itself and that number is minused from the current break. If the player fouls on 0 score, his <b>total score goes minus</b> — for example total 0, foul −7, Submit → total −7. The next break adds from the minus.</li>
+      <li>Reaching the decided score marks the player <b>Winner</b> and locks his card. The <b>last player left is Loser</b> and pays total minutes × per-minute rate. Winners pay nothing.</li>
+    </ol>
+    <div class="tip"><b>Mobile back button:</b> back closes a popup first, then goes to the previous screen, then to Tables. It exits the app only on the main Tables screen — your match and entered amounts stay safe.</div>
   </section>
 
   <section>
     <h2>6. Canteen order</h2>
     <ol>
       <li>On the playing table card, tap <b>Canteen Order</b> (below the Score and Checkout buttons).</li>
-      <li>Add tea, cold drink or snacks. They go straight onto that table's bill.</li>
+      <li>A popup asks <b>“Who is ordering?”</b> — tap the player who ordered. Each player shows his canteen total so far.</li>
+      <li>The <b>canteen items popup</b> opens for that player. Add tea, cold drink or snacks with quantity + / − and tap Done.</li>
+      <li>Canteen is charged to <b>that player personally</b> on his own checkout card — even a match winner pays for his own canteen.</li>
       <li>Stock reduces automatically. Low stock is flagged, and out-of-stock items cannot be added.</li>
     </ol>
   </section>
@@ -176,6 +190,8 @@
       <li>Do not start a match on the wrong table — check the table number first.</li>
       <li>Always select the next frame ball type in the popup, otherwise the old rate continues.</li>
       <li>Enter Paid now for <b>each</b> player separately in Normal Frames.</li>
+      <li>Doubles is <b>not split</b> — each player pays full fee, so collect from both players.</li>
+      <li>In Century, tap <b>Submit</b> after marking a break — without Submit the break is not added to the total.</li>
       <li>Close the shift with counted cash every night so shortage is caught the same day.</li>
       <li>Take a backup every week.</li>
     </ul>
