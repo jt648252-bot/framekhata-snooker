@@ -456,8 +456,7 @@ function defaultState(){
       centuryRate:10,
       doublesRate:"same",          /* same | double */
       doublesFrames:"full",        /* full: each doubles player pays full fee, no split */
-      bestOfMode:"fixed",          /* fixed | actual */
-      advanceOn:true,              /* winner minus may go below zero = advance */
+      advanceOn:true,              /* negative Best-of net may go below zero = advance */
       billingRule:"loser",         /* loser | split */
       offPeak:{enabled:false,from:"10:00",to:"16:00",percent:20},
       canteen:[{name:"Tea",price:50,stock:null},{name:"Cold Drink",price:80,stock:null},{name:"Biscuits / Snacks",price:30,stock:null}],
@@ -486,6 +485,7 @@ function normalizeState(st){
   /* Old split/captain doubles setting is ignored: every doubles player
      now pays the full frame/Best-of fee. Posted bills do not change. */
   st.settings.doublesFrames="full";
+  delete st.settings.bestOfMode; /* old fixed/actual toggle removed: per-frame rule always */
   (st.matches||[]).forEach(function(m){
     if(m.ball==null) m.ball=15;
     if(m.rate==null) m.rate=(st.settings.rates&&st.settings.rates[String(m.ball)])||150;
@@ -839,13 +839,31 @@ function frameRateFor(table, ball, doubles){
    Normal Frames: any number of frames; at checkout EACH player pays for
    the frames HE LOST (frames won by the opponent) x frame rate.
    No winner-minus / advance posting in normal mode.
-   Best-of: loser +(n+1)/2 frames, winner -(n-1)/2 frames (fixed rule).
-   Single frame = best of 1: loser +1, winner -0. Score does not matter. */
-function bestOfFrames(n, winnerScore, loserScore){
-  if(S.settings.bestOfMode==="actual" && n>1){
-    return {loserPlus:winnerScore, winnerMinus:loserScore};
-  }
-  return {loserPlus:(n+1)/2, winnerMinus:(n-1)/2};
+   Best-of PER-FRAME rule: net frames = (frames lost x L) - (frames won x W),
+   where L=(n+1)/2 and W=(n-1)/2. Bo3 L=2,W=1; Bo5 L=3,W=2; Bo7 L=4,W=3;
+   Bo9 L=5,W=4; Bo11 L=6,W=5. Every frame counts, even past the winning
+   score: Bo3 at 0-4 gives loser 4x2=+8 frames, winner -(4x1)=-4 advance.
+   Bo3 at 2-1 gives winner 1x2-2x1=0, loser 2x2-1x1=+3.
+   Single frame = best of 1: L=1,W=0, loser +1 per frame lost, winner -0. */
+function bestOfRates(n){
+  n=Math.max(1,Number(n)||1);
+  return {lost:(n+1)/2, won:(n-1)/2};
+}
+function bestOfNet(n,framesWon,framesLost){
+  var r=bestOfRates(n);
+  return (Number(framesLost)||0)*r.lost-(Number(framesWon)||0)*r.won;
+}
+function signedNetText(net){
+  net=Number(net)||0;
+  return (net>0?"+":net<0?"-":"")+fmtFrames(Math.abs(net))+" frame"+(Math.abs(net)===1?"":"s");
+}
+/* "Best of 3: 4 lost x2 - 0 won x1 = 8 frames" (net may be minus or zero). */
+function bestOfCalcText(n,framesWon,framesLost){
+  var r=bestOfRates(n), net=bestOfNet(n,framesWon,framesLost);
+  var label=n===1?"Single Frame":"Best of "+n;
+  return label+": "+framesLost+" lost x"+fmtFrames(r.lost)+" - "+framesWon+
+    " won x"+fmtFrames(r.won)+" = "+(net<0?"-":"")+fmtFrames(Math.abs(net))+
+    " frame"+(Math.abs(net)===1?"":"s");
 }
 function matchLabel(m){
   if(m.type==="century") return isMultiCentury(m)?"Century \u00b7 Target "+m.target:"Century / Time";
@@ -1133,8 +1151,10 @@ function viewPlayerDetail(){
         esc(legacyNote(e.note)||e.type)+
         (e.rate?' <span class="muted tiny">('+rs(e.rate)+'/frame)</span>':"")+
         (e.method?' <span class="muted tiny">· '+esc(e.method)+'</span>':"")+'</td>'+
-        '<td class="num '+(e.frames>0?"pos":e.frames<0?"neg":"")+'">'+(e.frames?(e.frames>0?"+":"")+fmtFrames(e.frames):"—")+'</td>'+
-        '<td class="num '+(e.amount>0?"pos":e.amount<0?"neg":"")+'">'+(e.amount?(e.amount>0?"+":"")+rs(e.amount):"—")+'</td></tr>';
+        '<td class="num '+(e.frames>0?"pos":e.frames<0?"neg":"")+'">'+(e.frames?(e.frames>0?"+":"")+fmtFrames(e.frames)
+          :(e.type==="frame"||e.type==="winner")?"0":"—")+'</td>'+
+        '<td class="num '+(e.amount>0?"pos":e.amount<0?"neg":"")+'">'+(e.amount?(e.amount>0?"+":"")+rs(e.amount)
+          :(e.type==="frame"||e.type==="winner")?rs(0):"—")+'</td></tr>';
     });
     html+='</tbody></table></div><p class="small muted">+ frames/amount = added to the player account (balance due). − = payment, or frames deducted for a win / advance.</p>';
   }
@@ -1325,13 +1345,15 @@ function renderStartForm(keep){
       "each lost frame at <strong>its own ball rate</strong>. The first frame is "+s.ball+" Ball ("+rs(rate)+"); after every frame a popup asks "+
       "whether the next frame is 6, 10 or 15 Ball. Example: score 4-3 — the 4-frame player pays 3 frames, the 3-frame player pays 4 frames. "+
       "No winner advance is added."+(s.doubles?" In doubles, <strong>each player pays the full fee for every frame his team lost</strong> (no split).":"")
-    : (function(){ var f=bestOfFrames(s.n,Math.ceil(s.n/2),0);
-        var lp=f.loserPlus, wm=f.winnerMinus;
-        if(!s.doubles&&S.settings.billingRule==="split"){ lp=lp/2; wm=wm/2; }
-        return "Best-of rule: the loser gets <strong>+"+fmtFrames(lp)+" frames</strong>, the winner gets <strong>−"+fmtFrames(wm)+
-          " frames</strong> (the same calculation whether the score is 2-0 or 2-1). The first frame is "+s.ball+" Ball ("+rs(rate)+
-          "); after every frame a popup asks whether the next frame is 6, 10 or 15 Ball. If ball types are mixed, the fixed frames are valued at the <strong>average rate</strong> of the frames played."+
-          (s.doubles?" In doubles, <strong>each losing-team player gets the full +"+fmtFrames(lp)+" frames and each winning-team player the full \u2212"+fmtFrames(wm)+" frames</strong> (no split).":""); })();
+    : (function(){ var r=bestOfRates(s.n);
+        return "Best-of per-frame rule: <strong>each frame lost +"+fmtFrames(r.lost)+
+          ", each frame won -"+fmtFrames(r.won)+"</strong>. Net frames = frames lost x"+fmtFrames(r.lost)+
+          " - frames won x"+fmtFrames(r.won)+", and <strong>every frame counts</strong>, even past the winning score. "+
+          (s.n===3?"Example: 0-4 — loser 4 lost x2 = <strong>+8 frames to pay</strong>, winner 4 won x1 = <strong>-4 frames advance</strong>. At 2-1 the winner nets 0 and the loser +3. ":"")+
+          "Positive net = pay, negative net = advance, zero = settled for the match fee. The first frame is "+s.ball+" Ball ("+rs(rate)+
+          "); after every frame a popup asks whether the next frame is 6, 10 or 15 Ball. If ball types are mixed, net frames are valued at the <strong>average rate</strong> of the frames played."+
+          (s.doubles?" In doubles, <strong>each player gets the full same net calculation</strong> (no split).":
+            S.settings.billingRule==="split"?" Billing rule is set to both half each, so each net is halved.":""); })();
   var playersHTML;
   if(s.type==="century"){
     playersHTML='<label class="f">Century players ('+s.centuryPlayers.length+' selected \u2014 minimum 2, up to 10)</label>'+
@@ -1369,7 +1391,7 @@ function renderStartForm(keep){
     '<button class="chipbtn'+(s.type==="normal"?" sel":"")+'" data-action="sm-normal">Normal Frames</button>'+
     types.map(function(t){return '<button class="chipbtn'+(s.type==="bo"&&s.n===t[0]?" sel":"")+'" data-action="sm-type" data-n="'+t[0]+'">'+t[1]+'</button>';}).join("")+
     '<button class="chipbtn'+(s.type==="century"?" sel":"")+'" data-action="sm-century">Century / Time</button></div>'+
-    '<p class="small muted" style="margin:8px 0 0">Normal Frames = any number of frames, each player pays frames he lost. Best-of = fixed loser/winner rule. Century = many players, first to the target are winners, last player pays per minute.</p>'+
+    '<p class="small muted" style="margin:8px 0 0">Normal Frames = any number of frames, each player pays frames he lost. Best-of = per-frame net rule (frame lost +L, frame won -W). Century = many players, first to the target are winners, last player pays per minute.</p>'+
     (s.type!=="century"?'<label class="f">First frame ball</label><div class="chips">'+
       [15,10,6].map(function(b){return '<button class="chipbtn'+(s.ball===b?" sel":"")+'" data-action="sm-ball" data-b="'+b+'">'+b+' ball · '+rs(frameRateFor(s.table,b,s.doubles))+'</button>';}).join("")+'</div>':"")+
     '<div class="notice" style="margin-top:16px">'+rule+'</div>'+
@@ -1527,6 +1549,9 @@ function openMatch(id){
       (finished?" <strong>Winning score reached.</strong> You can still add or correct frames, or check out now.":"")+'</p>'+
       nextFrameBar(m)+
       '<div class="small" style="margin-top:8px"><strong>Current score: '+esc(teamNames(m.teamA))+' '+m.scoreA+' - '+m.scoreB+' '+esc(teamNames(m.teamB))+'</strong></div>'+
+      '<div class="small" style="margin-top:4px">Per-frame so far — '+esc(teamNames(m.teamA))+': '+
+        esc(bestOfCalcText(m.n,m.scoreA,m.scoreB))+' · '+esc(teamNames(m.teamB))+': '+
+        esc(bestOfCalcText(m.n,m.scoreB,m.scoreA))+'</div>'+
       '<div class="scorebtns">'+
       '<button class="scorebtn" data-action="frame-won" data-id="'+m.id+'" data-side="A">'+
         esc(teamNames(m.teamA))+'<span class="s">'+m.scoreA+'</span><small>Won the frame — tap to add</small></button>'+
@@ -1591,15 +1616,17 @@ function nextFramePopup(m,side){
     "next-frame:"+m.id,function(){ var mm=matchById(m.id); if(mm) nextFramePopup(mm,side); });
 }
 function winningPopup(m){
-  var f=bestOfFrames(m.n,Math.max(m.scoreA,m.scoreB),Math.min(m.scoreA,m.scoreB));
   var info=matchRateInfo(m);
+  var netA=bestOfNet(m.n,m.scoreA,m.scoreB), netB=bestOfNet(m.n,m.scoreB,m.scoreA);
   openSheet(popupHead("Winning score reached",
       teamNames(m.winnerSide==="A"?m.teamA:m.teamB)+" leads "+m.scoreA+"-"+m.scoreB+" \u00b7 "+matchLabel(m),m.id)+
-    '<p style="line-height:1.55">At checkout the loser gets <strong>+'+fmtFrames(f.loserPlus)+
-    ' frames</strong> and the winner gets <strong>\u2212'+fmtFrames(f.winnerMinus)+' frames</strong>'+
+    '<p style="line-height:1.55">Per-frame at checkout — <strong>'+esc(teamNames(m.teamA))+': '+
+    esc(bestOfCalcText(m.n,m.scoreA,m.scoreB))+'</strong> ('+esc(signedRs(Math.round(netA*info.averageRate)))+
+    ') · <strong>'+esc(teamNames(m.teamB))+': '+esc(bestOfCalcText(m.n,m.scoreB,m.scoreA))+'</strong> ('+
+    esc(signedRs(Math.round(netB*info.averageRate)))+')'+
     (info.mixed?' at the average rate <strong>'+rs(info.averageRate)+'/frame</strong> (mixed balls: '+esc(info.counts)+')'
       :' at '+rs(info.averageRate)+'/frame')+
-    '. You can still add, undo or correct scores until checkout.</p>'+
+    '. Every extra frame still counts. You can still add, undo or correct scores until checkout.</p>'+
     '<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
     '<button class="btn gold" data-action="checkout" data-id="'+m.id+'">Finish / Checkout</button>'+
     '<button class="btn primary" data-action="next-keep" data-id="'+m.id+'">Add more scores</button></div>'+
@@ -2038,7 +2065,7 @@ function discountCharges(charges,discount){
 function computeCheckout(m,discount,payerSide){
   var charges=[], canteenAmt=canteenTableTotal(m);
   var frameAmt=0, centuryAmt=0, minutes=0, loserPlus=0, winnerMinus=0;
-  var winnerIds=[], loserIds=[];
+  var winnerIds=[], loserIds=[], bestOfInfo=null;
   var isDoubles=(m.teamA||[]).length>1||(m.teamB||[]).length>1;
   var rateInfo=isFrameMatch(m)?matchRateInfo(m):null;
   var effectiveRate=rateInfo?rateInfo.averageRate:currentRate(m);
@@ -2072,14 +2099,13 @@ function computeCheckout(m,discount,payerSide){
           (isDoubles?" (full fee each player)":"")});
     });
     loserIds=payers;
-  }else if(m.type==="normal"||(m.custom&&m.custom.both)){
-    /* Normal Frames (and unfinished Best-of billed for frames played):
-       each side pays frames it lost = frames opponent won, EACH lost frame
-       at its own ball rate. No winner-minus / advance. */
+  }else if(m.type==="normal"){
+    /* Normal Frames: each side pays frames it lost = frames opponent won,
+       EACH lost frame at its own ball rate. No winner-minus / advance. */
     loserIds=m.teamA.concat(m.teamB); winnerIds=[];
     var lostByA=rateInfo.entries.filter(function(e){return e.side==="B";});
     var lostByB=rateInfo.entries.filter(function(e){return e.side==="A";});
-    var label=m.type==="normal"?"Normal Frames":matchLabel(m)+" unfinished";
+    var label="Normal Frames";
     distributeFrames(m.teamA,m.scoreB,1,"frame",
       label+" lost "+m.scoreB+" frame"+(m.scoreB===1?"":"s")+
       (lostByA.length?" ("+ballCountText(lostByA)+")":"")+" \u2014 score "+m.scoreA+"-"+m.scoreB+
@@ -2095,55 +2121,56 @@ function computeCheckout(m,discount,payerSide){
     frameAmt=entriesAmount(lostByA)*m.teamA.length+entriesAmount(lostByB)*m.teamB.length;
     loserPlus=m.scoreA+m.scoreB; winnerMinus=0;
   }else{
-    winnerIds=m.winnerSide==="A"?m.teamA:m.teamB;
-    loserIds=m.winnerSide==="A"?m.teamB:m.teamA;
-    var f=m.custom?{loserPlus:m.custom.loserPlus,winnerMinus:m.custom.winnerMinus}
-      :bestOfFrames(m.n,Math.max(m.scoreA,m.scoreB),Math.min(m.scoreA,m.scoreB));
-    loserPlus=f.loserPlus; winnerMinus=f.winnerMinus;
-    if(!isDoubles&&S.settings.billingRule==="split"){ loserPlus=loserPlus/2; winnerMinus=winnerMinus/2; }
-    var loserAmt, winnerAmt;
-    if(m.custom){
-      /* Bill for frames played: each side's frames at their own ball rates. */
-      var winSide=m.winnerSide, loseSide=winSide==="A"?"B":"A";
-      var lostByLoser=rateInfo.entries.filter(function(e){return e.side===winSide;});
-      var lostByWinner=rateInfo.entries.filter(function(e){return e.side===loseSide;});
-      var splitFactor=(!isDoubles&&S.settings.billingRule==="split")?0.5:1;
-      loserAmt=Math.round(entriesAmount(lostByLoser)*splitFactor);
-      winnerAmt=Math.round(entriesAmount(lostByWinner)*splitFactor);
-      var loserDetail=isMixedBalls(lostByLoser)?"("+ballCountText(lostByLoser)+")":"";
-      var winnerDetail=isMixedBalls(lostByWinner)?"("+ballCountText(lostByWinner)+")":"";
-      frameAmt=loserAmt*loserIds.length;
-      distributeFrames(loserIds,loserPlus,1,"frame",
-        matchLabel(m)+" lost "+m.scoreA+"-"+m.scoreB+
-        (lostByLoser.length?" ("+ballCountText(lostByLoser)+")":"")+
-        " vs "+teamNames(winnerIds)+" ("+tableName(m.table)+")",
-        effectiveRate,charges,loserAmt,loserDetail);
-      if(winnerMinus>0) distributeFrames(winnerIds,winnerMinus,-1,"winner",
-        matchLabel(m)+" won "+m.scoreA+"-"+m.scoreB+
-        (lostByWinner.length?" ("+ballCountText(lostByWinner)+")":"")+
-        " vs "+teamNames(loserIds)+" \u2014 frames deducted ("+tableName(m.table)+")",
-        effectiveRate,charges,winnerAmt,winnerDetail);
-    }else{
-      /* Best-of fixed frames: same ball type = that rate exactly; mixed
-         balls = average rate of frames played, rounded to nearest rupee. */
-      var loserFullAmt=Math.round(loserPlus*effectiveRate);
-      frameAmt=loserFullAmt*loserIds.length;
-      winnerAmt=Math.round(winnerMinus*effectiveRate);
-      var ballNote=rateInfo.entries.length?" ("+rateInfo.counts+
-        (rateInfo.mixed?", average rate "+rs(effectiveRate)+"/frame":"")+")":"";
-      distributeFrames(loserIds,loserPlus,1,"frame",
-        matchLabel(m)+" lost "+m.scoreA+"-"+m.scoreB+ballNote+
-        " vs "+teamNames(winnerIds)+" ("+tableName(m.table)+")",
-        effectiveRate,charges,loserFullAmt,detailSummary);
-      if(winnerMinus>0) distributeFrames(winnerIds,winnerMinus,-1,"winner",
-        matchLabel(m)+" won "+m.scoreA+"-"+m.scoreB+ballNote+
-        " vs "+teamNames(loserIds)+" \u2014 frames deducted ("+tableName(m.table)+")",
-        effectiveRate,charges,winnerAmt,detailSummary);
-    }
+    /* Best-of PER-FRAME: each player's net = lost x L - won x W, valued at
+       the frame rate (mixed balls: average rate of frames played). Doubles:
+       EVERY player gets the full same net, no split. Singles split setting
+       (if chosen) halves each net. A zero net still gets a charge row so
+       the checkout card and account history show the calculation. */
+    var boRates=bestOfRates(m.n);
+    var splitFactor=(!isDoubles&&S.settings.billingRule==="split")?0.5:1;
+    var netA=bestOfNet(m.n,m.scoreA,m.scoreB)*splitFactor;
+    var netB=bestOfNet(m.n,m.scoreB,m.scoreA)*splitFactor;
+    if(m.winnerSide==="A"||m.winnerSide==="B"){
+      winnerIds=m.winnerSide==="A"?m.teamA:m.teamB;
+      loserIds=m.winnerSide==="A"?m.teamB:m.teamA;
+    }else if(m.scoreA>m.scoreB){ winnerIds=m.teamA; loserIds=m.teamB; }
+    else if(m.scoreB>m.scoreA){ winnerIds=m.teamB; loserIds=m.teamA; }
+    else{ winnerIds=[]; loserIds=m.teamA.concat(m.teamB); }
+    loserPlus=m.winnerSide==="A"?netB:m.winnerSide==="B"?netA:Math.max(netA,netB);
+    var winnerNet=m.winnerSide==="A"?netA:m.winnerSide==="B"?netB:Math.min(netA,netB);
+    winnerMinus=winnerNet<0?-winnerNet:0;
+    var ballNote=rateInfo.entries.length?" ("+rateInfo.counts+
+      (rateInfo.mixed?", average rate "+rs(effectiveRate)+"/frame":"")+")":"";
+    frameAmt=0;
+    [{ids:m.teamA,won:m.scoreA,lost:m.scoreB,net:netA,opp:m.teamB},
+     {ids:m.teamB,won:m.scoreB,lost:m.scoreA,net:netB,opp:m.teamA}].forEach(function(side){
+      var calc=bestOfCalcText(m.n,side.won,side.lost)+
+        (splitFactor!==1?" (half each = "+signedNetText(side.net)+")":"");
+      side.ids.forEach(function(pid){
+        var delta=side.net, capped=false;
+        if(delta<0&&!S.settings.advanceOn){
+          /* Advance OFF: a negative net only offsets previous pending
+             frames; the account stops at zero, never goes into advance. */
+          var balFrames=balance(pid).frames;
+          delta=-Math.min(Math.abs(delta),Math.max(0,balFrames));
+          capped=delta!==side.net;
+        }
+        var amt=side.net?Math.round(side.net*effectiveRate*Math.abs(delta)/Math.abs(side.net)):0;
+        if(delta>0) frameAmt+=amt;
+        charges.push({playerId:pid,frames:Math.round(delta*100)/100,amount:amt,
+          kind:delta<0?"winner":"frame",rate:effectiveRate,calc:calc,
+          detail:calc+(detailSummary?" \u00b7 "+detailSummary:"")+
+            (capped?" (advance is off, account stopped at zero)":""),
+          note:calc+" \u2014 score "+m.scoreA+"-"+m.scoreB+ballNote+" vs "+
+            teamNames(side.opp)+" ("+tableName(m.table)+")"+
+            (capped?" (advance is off, account stopped at zero)":"")});
+      });
+    });
+    bestOfInfo={lostRate:boRates.lost,wonRate:boRates.won,netA:netA,netB:netB};
   }
   var extraPayers;
   if(m.type==="century") extraPayers=loserIds;
-  else if(m.type==="normal"||(m.custom&&m.custom.both)) extraPayers=[m.teamA[0]];
+  else if(m.type==="normal") extraPayers=[m.teamA[0]];
   else if(S.settings.billingRule==="split") extraPayers=[loserIds[0],winnerIds[0]];
   else extraPayers=[loserIds[0]];
   extraPayers=extraPayers.filter(function(pid){return !!pid;});
@@ -2171,7 +2198,7 @@ function computeCheckout(m,discount,payerSide){
     });
   }
   if(discount>0){
-    if(m.type==="normal"||isDoubles||isMultiCentury(m)||ordererIds.length){
+    if(m.type==="normal"||m.type==="bo"||isDoubles||isMultiCentury(m)||ordererIds.length){
       /* Shared across players' today's charges (frames + own canteen),
          counted once, never more than a player owes today. */
       discountCharges(charges,discount).forEach(function(ch){ charges.push(ch); });
@@ -2182,7 +2209,7 @@ function computeCheckout(m,discount,payerSide){
   var total=Math.max(0,frameAmt+centuryAmt+canteenAmt-discount);
   return {charges:charges,frameAmt:frameAmt,centuryAmt:centuryAmt,canteenAmt:canteenAmt,
     minutes:minutes,total:total,loserPlus:loserPlus,winnerMinus:winnerMinus,
-    loserIds:loserIds,winnerIds:winnerIds,effectiveRate:effectiveRate,
+    loserIds:loserIds,winnerIds:winnerIds,effectiveRate:effectiveRate,bestOf:bestOfInfo,
     detail:detailSummary,ballCounts:rateInfo?rateInfo.counts:""};
 }
 
@@ -2204,11 +2231,12 @@ function checkoutBreakdown(m,c){
     if(!map[ch.playerId]){
       var prev=balance(ch.playerId);
       map[ch.playerId]={playerId:ch.playerId,name:playerName(ch.playerId),
-        currentFrames:0,currentAmount:0,canteenAmount:0,canteenDetail:"",discount:0,detail:"",
+        currentFrames:0,currentAmount:0,canteenAmount:0,canteenDetail:"",discount:0,detail:"",calc:"",
         prevFrames:prev.frames,prevAmount:prev.amount};
       order.push(ch.playerId);
     }
     var r=map[ch.playerId];
+    if(ch.calc&&!r.calc) r.calc=ch.calc;
     if(ch.detail&&r.detail.indexOf(ch.detail)<0)
       r.detail=r.detail?r.detail+" \u00b7 "+ch.detail:ch.detail;
     if(ch.kind==="discount") r.discount+=-ch.amount;
@@ -2223,7 +2251,7 @@ function checkoutBreakdown(m,c){
     if(!map[pid]){
       var prev=balance(pid);
       map[pid]={playerId:pid,name:playerName(pid),currentFrames:0,currentAmount:0,
-        canteenAmount:0,canteenDetail:"",discount:0,detail:"",prevFrames:prev.frames,prevAmount:prev.amount};
+        canteenAmount:0,canteenDetail:"",discount:0,detail:"",calc:"",prevFrames:prev.frames,prevAmount:prev.amount};
       order.push(pid);
     }
   });
@@ -2269,7 +2297,7 @@ function frameWord(f){
   return fmtFrames(f)+" frame"+(f===1?"":"s");
 }
 function rowInvolved(r){
-  return r.netAmount!==0||r.currentAmount!==0||r.prevAmount!==0||r.discount>0||
+  return !!r.calc||r.netAmount!==0||r.currentAmount!==0||r.prevAmount!==0||r.discount>0||
     r.currentFrames!==0||r.prevFrames!==0||r.canteenAmount>0;
 }
 function simplePlayerLines(r,ctx){
@@ -2286,10 +2314,15 @@ function simplePlayerLines(r,ctx){
         " \u2014 "+r.name+" won, "+frameWord(r.currentFrames)+" advance"}
       :{kind:"advance",label:"Payable by Club: "+rs(Math.abs(r.netAmount))+
         " \u2014 "+r.name+" advance"+(r.prevFrames?" ("+frameWord(r.prevFrames)+")":"")};
+    if(r.calc) return [{kind:"head",label:r.name},{kind:"note",label:r.detail||r.calc},advLine];
     return r.detail?[advLine,{kind:"note",label:r.detail}]:[advLine];
   }
   var lines=[], head=r.name;
-  if(r.currentFrames>0)
+  if(r.calc)
+    head=r.name+(r.currentFrames>0?" \u2014 net +"+frameWord(r.currentFrames)+" to pay"
+      :r.currentFrames<0?" \u2014 net -"+frameWord(r.currentFrames)+" advance"
+      :" \u2014 net 0 frames, settled for match fee");
+  else if(r.currentFrames>0)
     head=r.name+(ctx.both&&!ctx.normal?" \u2014 "+frameWord(r.currentFrames)+" played"
       :" lost "+frameWord(r.currentFrames));
   else if(r.currentFrames<0)
@@ -2456,32 +2489,31 @@ function checkoutForm(id){
   if(m.type==="bo" && m.status!=="finished"){
     var played=m.scoreA+m.scoreB;
     var need=Math.ceil(m.n/2);
-    var fFixed=bestOfFrames(m.n,need,Math.min(m.scoreA,m.scoreB));
+    var calcA=bestOfCalcText(m.n,m.scoreA,m.scoreB), calcB=bestOfCalcText(m.n,m.scoreB,m.scoreA);
     var head=sheetHead("Confirm the result before checkout",
       tableName(m.table)+" \u00b7 "+matchLabel(m)+" \u00b7 score "+m.scoreA+"-"+m.scoreB+
       " \u00b7 "+teamNames(m.teamA)+" vs "+teamNames(m.teamB));
     var intro=m.scoreA===m.scoreB
       ? '<p style="line-height:1.55">The score is <strong>level at '+m.scoreA+'-'+m.scoreB+
         '</strong>, so there is no winner yet. Confirm who won the match, bill only the frames '+
-        'already played, or go back and add more scores. Frames are posted only once, at checkout.</p>'
+        'already played, or go back and add more scores. Per-frame billing uses the frames already played either way. Frames are posted only once, at checkout.</p>'
       : '<p style="line-height:1.55"><strong>'+esc(teamNames(m.scoreA>m.scoreB?m.teamA:m.teamB))+
         '</strong> is leading '+m.scoreA+'-'+m.scoreB+' but has not reached the winning score ('+
         need+' frames). Confirm the winner, bill only the frames already played, or go back and '+
-        'add more scores. Frames are posted only once, at checkout.</p>';
+        'add more scores. Per-frame billing uses the frames already played either way. Frames are posted only once, at checkout.</p>';
     var confirmInfo=matchRateInfo(m);
     openSheet(head+intro+
-      (confirmInfo.mixed?'<p class="small muted">Mixed balls ('+esc(confirmInfo.counts)+
-        ') \u2014 fixed frames will be valued at the average rate <strong>'+
-        rs(confirmInfo.averageRate)+'/frame</strong>.</p>':"")+
+      '<p class="small" style="line-height:1.55">Per-frame now \u2014 <strong>'+esc(teamNames(m.teamA))+': '+esc(calcA)+
+        '</strong> \u00b7 <strong>'+esc(teamNames(m.teamB))+': '+esc(calcB)+'</strong>'+
+        (confirmInfo.mixed?' \u00b7 mixed balls ('+esc(confirmInfo.counts)+'), average rate <strong>'+
+          rs(confirmInfo.averageRate)+'/frame</strong>':' \u00b7 '+rs(confirmInfo.averageRate)+'/frame')+'.</p>'+
       '<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
       '<button class="btn primary" data-action="checkout-confirm-winner" data-id="'+id+'" data-side="A">\u2713 '+
-        esc(teamNames(m.teamA))+' won \u2014 loser +'+fmtFrames(fFixed.loserPlus)+
-        ' frames, winner \u2212'+fmtFrames(fFixed.winnerMinus)+' frames</button>'+
+        esc(teamNames(m.teamA))+' won</button>'+
       '<button class="btn primary" data-action="checkout-confirm-winner" data-id="'+id+'" data-side="B">\u2713 '+
-        esc(teamNames(m.teamB))+' won \u2014 loser +'+fmtFrames(fFixed.loserPlus)+
-        ' frames, winner \u2212'+fmtFrames(fFixed.winnerMinus)+' frames</button>'+
+        esc(teamNames(m.teamB))+' won</button>'+
       (played>0?'<button class="btn" data-action="checkout-both" data-id="'+id+'">Bill for frames played only ('+
-        m.scoreA+'-'+m.scoreB+')</button>':"")+
+        m.scoreA+'-'+m.scoreB+') \u2014 same per-frame calculation</button>':"")+
       '<button class="btn" data-action="open-match" data-id="'+id+'">Back \u2014 add / correct scores</button>'+
       '<button class="btn danger" data-action="cancel-no-charge" data-id="'+id+'">Cancel match \u2014 no charge</button>'+
       '</div>',"checkout-confirm:"+id,function(){ checkoutForm(id); });
@@ -2516,8 +2548,9 @@ function checkoutForm(id){
          canteen personally (e.g. a Century/Best-of winner). */
       var settleIds=m.type==="normal"?matchPlayerIds(m)
         :(m.type==="bo"||isMultiCentury(m))
-          ?c.loserIds.concat(canteenOrdererIds(m).filter(function(pid){
-              return c.loserIds.indexOf(pid)<0; }))
+          ?c.loserIds.concat(c.charges.filter(function(ch){return ch.amount>0;})
+              .map(function(ch){return ch.playerId;}),canteenOrdererIds(m))
+              .filter(function(pid,i,arr){return arr.indexOf(pid)===i;})
           :[];
       if(!settleIds.length) return "";
       return '<div class="btnrow">'+settleIds.map(function(pid){
@@ -2642,7 +2675,7 @@ function saveCheckout(id){
   var breakdown=rows.map(function(r){
     return {playerId:r.playerId,name:r.name,
       currentFrames:r.currentFrames,currentAmount:r.currentAmount,
-      canteenAmount:r.canteenAmount,canteenDetail:r.canteenDetail||"",discount:r.discount,detail:r.detail||"",
+      canteenAmount:r.canteenAmount,canteenDetail:r.canteenDetail||"",discount:r.discount,detail:r.detail||"",calc:r.calc||"",
       prevFrames:r.prevFrames,prevAmount:r.prevAmount,
       combinedAmount:r.combinedAmount,netFrames:r.netFrames,netAmount:r.netAmount,
       paidAlloc:a.alloc[r.playerId]||0,
@@ -2675,7 +2708,8 @@ function saveCheckout(id){
     ", remaining payable by player "+rs(remaining)+
     (breakdown.filter(rowInvolved).length
       ?" | "+breakdown.filter(rowInvolved).map(function(r){
-          return r.name+": "+(r.currentFrames>0?"lost "+frameWord(r.currentFrames)
+          return r.name+": "+(r.calc?r.calc+" (net "+signedNetText(r.currentFrames)+")"
+            :r.currentFrames>0?"lost "+frameWord(r.currentFrames)
             :r.currentFrames<0?"won, "+frameWord(r.currentFrames)+" deducted":"no frames")+
             ", today "+rs(r.currentAmount-r.discount)+
             (r.prevAmount?", previous "+signedRs(r.prevAmount):"")+
@@ -2854,10 +2888,14 @@ function simpleSettlementLines(pid,d,discount,paid,method){
         " \u2014 "+name+" won, "+frameWord(d.matchFrames)+" advance"}
       :{kind:"advance",label:"Payable by Club: "+rs(Math.abs(signedNet))+
         " \u2014 "+name+" advance"+(d.prev.frames?" ("+frameWord(d.prev.frames)+")":"")};
-    return d.detail?[advLine2,{kind:"note",label:d.detail}]:[advLine2];
+    return d.detail?[{kind:"head",label:name},{kind:"note",label:d.detail},advLine2]:[advLine2];
   }
   var lines=[];
-  lines.push({kind:"head",label:d.matchFrames>0?name+" lost "+frameWord(d.matchFrames)
+  lines.push({kind:"head",label:d.detail&&d.detail.indexOf("lost x")>=0
+    ?name+(d.matchFrames>0?" \u2014 net +"+frameWord(d.matchFrames)+" to pay"
+      :d.matchFrames<0?" \u2014 net -"+frameWord(d.matchFrames)+" advance"
+      :" \u2014 net 0 frames, settled for match fee")
+    :d.matchFrames>0?name+" lost "+frameWord(d.matchFrames)
     :d.matchFrames<0?name+" won \u2014 "+frameWord(d.matchFrames)+" deducted"
     :d.detail&&d.detail.indexOf("Century:")===0?name+" \u2014 Loser":name});
   if(d.detail) lines.push({kind:"note",label:d.detail});
@@ -2962,7 +3000,7 @@ function saveSettlement(pid){
     var breakdown=rows0.map(function(r){
       return {playerId:r.playerId,name:r.name,
         currentFrames:r.currentFrames,currentAmount:r.currentAmount,
-        canteenAmount:r.canteenAmount,canteenDetail:r.canteenDetail||"",discount:r.discount,detail:r.detail||"",
+        canteenAmount:r.canteenAmount,canteenDetail:r.canteenDetail||"",discount:r.discount,detail:r.detail||"",calc:r.calc||"",
         prevFrames:0,prevAmount:0,
         combinedAmount:r.currentAmount,netFrames:r.currentFrames,
         netAmount:r.currentAmount-r.discount,
@@ -3013,6 +3051,7 @@ function saveSettlement(pid){
         ": "+i.c.charges.filter(function(ch){return ch.kind==="frame"||ch.kind==="winner"||ch.kind==="century";})
           .map(function(ch){return playerName(ch.playerId)+" "+
             (ch.kind==="century"?"loser, "+(ch.detail||"century")
+              :ch.calc?ch.calc+" (net "+signedNetText(ch.frames)+")"
               :ch.frames>0?"lost "+frameWord(ch.frames):"won, "+frameWord(ch.frames)+" deducted")+
             " "+signedRs(ch.amount);}).join(", ");
     }).join("; "):""));
@@ -3375,11 +3414,12 @@ function viewSettings(){
     '<div class="rule"><div class="rname">Next frame</div>'+
     '<div class="rdesc">After each frame, choose 6, 10 or 15 Ball for the next frame. Mixed Best-of frames use the average rate.</div></div>'+
     [1,3,5,7,9,11].map(function(n){
-      var f=bestOfFrames(n,Math.ceil(n/2),Math.floor(n/2));
-      var desc=n===1?"Loser pays 1 frame."
-        :"Loser +"+f.loserPlus+" frames · Winner −"+f.winnerMinus+
-          (f.winnerMinus===1?" frame":" frames")+" advance.";
+      var r=bestOfRates(n);
+      var desc="Net frames = frames lost x"+r.lost+" - frames won x"+r.won+
+        ". Every frame counts, even past the winning score."+
+        (n===3?" Example 0-4: loser +8 frames, winner -4 advance.":"");
       return '<div class="rule"><div class="rname">'+(n===1?"Single Frame":"Best of "+n)+
+        ' \u2014 Frame lost +'+r.lost+', frame won -'+r.won+
         '</div><div class="rdesc">'+desc+'</div></div>';}).join("")+
     '<div class="rule"><div class="rname">Century</div>'+
     '<div class="rdesc">Last player pays per minute.</div></div>'+
@@ -3388,18 +3428,18 @@ function viewSettings(){
     '<div class="rule"><div class="rname">Canteen Order</div>'+
     '<div class="rdesc">Tap Canteen Order, choose who is ordering, then add his items. '+
     'Canteen is charged to that player personally on his own checkout card.</div></div></div>'+
-    '<label class="f" for="set-bestof-mode">Best-of loser frames</label><select id="set-bestof-mode">'+
-    '<option value="fixed"'+(st.bestOfMode==="fixed"?" selected":"")+'>Fixed (Bo3 +2, Bo5 +3, Bo7 +4) — whatever the score</option>'+
-    '<option value="actual"'+(st.bestOfMode==="actual"?" selected":"")+'>Actual frames lost</option></select>'+
-    '<div class="switchrow"><div><div class="t">Winner deduction becomes an advance</div>'+
-    '<div class="d">ON: if the account is at zero and the player wins Bo3, it becomes a −1 advance. OFF: the account stops at zero.</div></div>'+
+    '<div class="notice" style="margin-top:14px"><strong>Best-of: each frame lost +L, each frame won -W (Bo3 +2/-1, Bo5 +3/-2, Bo7 +4/-3, Bo9 +5/-4, Bo11 +6/-5).</strong> '+
+    'Net frames = frames lost x L - frames won x W. Example Bo3 at 0-4: loser 4 lost x2 = 8 frames to pay, winner 4 won x1 = -4 frames advance. '+
+    'Positive net = pay, negative net = advance, zero = settled for the match fee.</div>'+
+    '<div class="switchrow"><div><div class="t">Negative net becomes an advance</div>'+
+    '<div class="d">ON: a negative Best-of net becomes an advance (Bo3 won 4-0 at zero account = -4 advance). OFF: the net below zero stops at zero \u2014 it only offsets previous pending frames.</div></div>'+
     '<label class="switch"><input type="checkbox" id="set-advance" '+(st.advanceOn?"checked":"")+'><span class="track"></span></label></div>'+
     '<label class="f" for="set-billing">Best-of billing rule</label><select id="set-billing">'+
-    '<option value="loser"'+(st.billingRule==="loser"?" selected":"")+'>Loser pays (full)</option>'+
-    '<option value="split"'+(st.billingRule==="split"?" selected":"")+'>Both, half each</option></select>'+
+    '<option value="loser"'+(st.billingRule==="loser"?" selected":"")+'>Per-frame net (full)</option>'+
+    '<option value="split"'+(st.billingRule==="split"?" selected":"")+'>Both, half each (singles net halved)</option></select>'+
     '<div class="switchrow"><div><div class="t">Doubles / team charging</div>'+
     '<div class="d">Doubles / team: each player pays full frame fee (no split). '+
-    'Normal: each player pays full for frames his team lost. Best-of: each loser gets full frames, each winner full advance. Century: last player pays per minute.</div></div></div></div>';
+    'Normal: each player pays full for frames his team lost. Best-of: each player gets the full same per-frame net (lost x L - won x W). Century: last player pays per minute.</div></div></div></div>';
   html+='<div class="card" style="margin-top:14px"><h3>Off-peak / student rate</h3>'+
     '<div class="switchrow"><div><div class="t">Off-peak rate ON</div>'+
     '<div class="d">A discount will apply to the frame rate during the set hours.</div></div>'+
@@ -3465,7 +3505,6 @@ function readSettingsForm(){
   [15,10,6].forEach(function(b){ st.rates[String(b)]=numVal("set-rate-"+b); });
   st.centuryRate=numVal("set-century");
   st.doublesRate=val("set-doubles-rate");
-  st.bestOfMode=val("set-bestof-mode");
   st.advanceOn=document.getElementById("set-advance").checked;
   st.billingRule=val("set-billing");
   st.doublesFrames="full"; /* each doubles player pays full fee, no split */
@@ -3691,10 +3730,11 @@ document.addEventListener("click",function(ev){
   else if(a==="cancel-bill-played"||a==="checkout-both"){
     var m5=matchById(id);
     if(m5.type==="century"||m5.type==="normal"){ checkoutForm(id); }
-    else if(m5.scoreA===m5.scoreB){ m5.status="finished"; m5.custom={both:true}; save(); render(); checkoutForm(id); }
     else{
-      m5.status="finished"; m5.winnerSide=m5.scoreA>m5.scoreB?"A":"B";
-      m5.custom={loserPlus:Math.max(m5.scoreA,m5.scoreB),winnerMinus:Math.min(m5.scoreA,m5.scoreB)};
+      /* Bill frames played only: same per-frame net on the actual score. */
+      m5.status="finished";
+      m5.winnerSide=m5.scoreA>m5.scoreB?"A":m5.scoreB>m5.scoreA?"B":null;
+      m5.custom={both:true};
       save(); render(); checkoutForm(id);
     }
   }
@@ -3928,16 +3968,46 @@ setInterval(function(){
 },30000);
 
 /* Charging rule self-checks (console):
-   Best-of Bo3 +2/-1, Bo5 +3/-2, Bo7 +4/-3, single +1/0.
+   Best-of per-frame: net = lost x L - won x W (Bo3 +2/-1, Bo5 +3/-2,
+   Bo7 +4/-3, Bo9 +5/-4, Bo11 +6/-5, single +1/-0).
    Normal 4-3 at Rs 120: A lost 3 = Rs 360, B lost 4 = Rs 480. */
 (function(){
-  var saved=S.settings.bestOfMode; S.settings.bestOfMode="fixed";
+  var savedBilling=S.settings.billingRule, savedAdvance=S.settings.advanceOn;
+  S.settings.billingRule="loser"; S.settings.advanceOn=true;
   [[1,1,0],[3,2,1],[5,3,2],[7,4,3],[9,5,4],[11,6,5]].forEach(function(c){
-    var f=bestOfFrames(c[0],Math.ceil(c[0]/2),0);
-    console.assert(f.loserPlus===c[1]&&f.winnerMinus===c[2],
-      "Best of "+c[0]+" rule check failed",f);
+    var r=bestOfRates(c[0]);
+    console.assert(r.lost===c[1]&&r.won===c[2],
+      "Best of "+c[0]+" per-frame rates check failed",r);
   });
-  S.settings.bestOfMode=saved;
+  console.assert(bestOfCalcText(3,0,4)==="Best of 3: 4 lost x2 - 0 won x1 = 8 frames"&&
+    bestOfCalcText(3,4,0)==="Best of 3: 0 lost x2 - 4 won x1 = -4 frames",
+    "Best-of calculation text check failed");
+  function boProbe(n,a,b){
+    var log=[],i;
+    for(i=0;i<a;i++) log.push({side:"A",ball:15,rate:150});
+    for(i=0;i<b;i++) log.push({side:"B",ball:15,rate:150});
+    var cc=computeCheckout({type:"bo",n:n,table:0,teamA:["__a"],teamB:["__b"],
+      scoreA:a,scoreB:b,winnerSide:a>b?"A":b>a?"B":null,status:"finished",
+      ball:15,rate:150,nextBall:15,nextRate:150,canteen:[],custom:null,log:log},0,"A");
+    var by={}; cc.charges.forEach(function(ch){ by[ch.playerId]=ch; });
+    return {c:cc,by:by};
+  }
+  /* [n, scoreA, scoreB, netA, netB] at Rs 150/frame */
+  [[3,0,4,8,-4],[3,2,1,0,3],[3,2,0,-2,4],[5,3,2,0,5],[5,3,0,-6,9],
+   [7,4,3,0,7],[7,4,0,-12,16],[9,5,4,0,9],[11,6,5,0,11],[1,1,0,0,1]
+  ].forEach(function(c){
+    var r=boProbe(c[0],c[1],c[2]);
+    console.assert(r.by.__a.frames===c[3]&&r.by.__a.amount===c[3]*150&&
+      r.by.__b.frames===c[4]&&r.by.__b.amount===c[4]*150,
+      "Best of "+c[0]+" per-frame "+c[1]+"-"+c[2]+" check failed",r.c);
+  });
+  /* Advance OFF: negative net stops at zero (no previous pending). */
+  S.settings.advanceOn=false;
+  var advOff=boProbe(3,4,0);
+  console.assert(advOff.by.__a.frames===0&&advOff.by.__a.amount===0&&
+    advOff.by.__b.frames===8&&advOff.by.__b.amount===1200,
+    "Advance-off Best-of check failed",advOff.c);
+  S.settings.advanceOn=true;
   var probe={type:"normal",table:0,teamA:["__a"],teamB:["__b"],
     scoreA:4,scoreB:3,rate:120,canteen:[],custom:null};
   var c=computeCheckout(probe,0,"A");
@@ -3957,15 +4027,16 @@ setInterval(function(){
   console.assert(by2.__a.amount===120&&by2.__b.amount===400&&
     by2.__b.detail.indexOf("15 Ball")>=0,
     "Mixed Normal Frames check failed",c2);
-  /* Best-of 3 mixed 150+120+100: average Rs 123, loser +2 = Rs 246, winner -1 = -Rs 123. */
+  /* Best-of 3 mixed 150+120+100 at 2-1: average Rs 123, winner net 0,
+     loser net +3 = Rs 369. */
   var probe3={type:"bo",n:3,table:0,teamA:["__a"],teamB:["__b"],scoreA:2,scoreB:1,
     winnerSide:"A",status:"finished",ball:6,rate:100,nextBall:6,nextRate:100,
     canteen:[],custom:null,
     log:[{side:"A",ball:15,rate:150},{side:"B",ball:10,rate:120},{side:"A",ball:6,rate:100}]};
   var c3=computeCheckout(probe3,0,"A"), by3={};
   c3.charges.forEach(function(ch){ by3[ch.playerId]=ch; });
-  console.assert(c3.effectiveRate===123&&by3.__b.frames===2&&by3.__b.amount===246&&
-    by3.__a.frames===-1&&by3.__a.amount===-123,
+  console.assert(c3.effectiveRate===123&&by3.__b.frames===3&&by3.__b.amount===369&&
+    by3.__a.frames===0&&by3.__a.amount===0,
     "Mixed Best-of average check failed",c3);
   /* Old saved match: string log, no nextBall. */
   var probe4={type:"normal",table:0,teamA:["__a"],teamB:["__b"],scoreA:1,scoreB:1,
@@ -3982,18 +4053,20 @@ setInterval(function(){
   console.assert(by5.__a1.frames===3&&by5.__a1.amount===450&&
     by5.__a2.frames===3&&by5.__a2.amount===450&&!by5.__b1&&!by5.__b2&&c5.frameAmt===900,
     "Doubles Normal full-fee check failed",c5);
-  /* Doubles Best of 3 at Rs 150: EACH loser +2 / Rs 300, EACH winner -1 advance. */
+  /* Doubles Best of 3 at 0-4, Rs 150: EACH loser +8 / Rs 1200 full,
+     EACH winner -4 / -Rs 600 advance full (no split). */
   var probe6={type:"bo",n:3,table:0,doubles:true,teamA:["__a1","__a2"],teamB:["__b1","__b2"],
-    scoreA:2,scoreB:1,winnerSide:"A",status:"finished",ball:15,rate:150,
+    scoreA:0,scoreB:4,winnerSide:"B",status:"finished",ball:15,rate:150,
     nextBall:15,nextRate:150,canteen:[],custom:null,
-    log:[{side:"A",ball:15,rate:150},{side:"B",ball:15,rate:150},{side:"A",ball:15,rate:150}]};
+    log:[{side:"B",ball:15,rate:150},{side:"B",ball:15,rate:150},
+         {side:"B",ball:15,rate:150},{side:"B",ball:15,rate:150}]};
   var c6=computeCheckout(probe6,0,"A"), by6={};
   c6.charges.forEach(function(ch){ by6[ch.playerId]=ch; });
-  console.assert(by6.__b1.frames===2&&by6.__b1.amount===300&&
-    by6.__b2.frames===2&&by6.__b2.amount===300&&
-    by6.__a1.frames===-1&&by6.__a1.amount===-150&&
-    by6.__a2.frames===-1&&by6.__a2.amount===-150&&c6.frameAmt===600,
-    "Doubles Best-of full-fee check failed",c6);
+  console.assert(by6.__a1.frames===8&&by6.__a1.amount===1200&&
+    by6.__a2.frames===8&&by6.__a2.amount===1200&&
+    by6.__b1.frames===-4&&by6.__b1.amount===-600&&
+    by6.__b2.frames===-4&&by6.__b2.amount===-600&&c6.frameAmt===2400,
+    "Doubles Best-of per-frame full-fee check failed",c6);
   /* Doubles Single Frame: each losing-team player pays full 1 frame. */
   var probe7={type:"bo",n:1,table:0,doubles:true,teamA:["__a1","__a2"],teamB:["__b1","__b2"],
     scoreA:1,scoreB:0,winnerSide:"A",status:"finished",ball:15,rate:150,
@@ -4002,7 +4075,8 @@ setInterval(function(){
   var c7=computeCheckout(probe7,0,"A"), by7={};
   c7.charges.forEach(function(ch){ by7[ch.playerId]=ch; });
   console.assert(by7.__b1.frames===1&&by7.__b1.amount===150&&
-    by7.__b2.frames===1&&by7.__b2.amount===150&&!by7.__a1&&!by7.__a2,
+    by7.__b2.frames===1&&by7.__b2.amount===150&&
+    by7.__a1.frames===0&&by7.__a2.frames===0,
     "Doubles Single full-fee check failed",c7);
   /* Doubles Century: each player on paying team pays full time amount. */
   var probe8={type:"century",table:0,doubles:true,teamA:["__a1","__a2"],teamB:["__b1","__b2"],
@@ -4056,8 +4130,8 @@ setInterval(function(){
   c11.charges.forEach(function(ch){ by11[ch.playerId]=(by11[ch.playerId]||0)+ch.amount; });
   console.assert(by11.__w===50&&by11.__l===180&&c11.centuryAmt===100&&c11.canteenAmt===130,
     "Player-wise Century canteen check failed",c11);
-  /* Player-wise canteen, Best of 3: winner -Rs 150 advance + his Tea
-     Rs 50 = -Rs 100 net; loser Rs 300 + his Biscuits Rs 30 = Rs 330. */
+  /* Player-wise canteen, Best of 3 at 2-1: winner net 0 + his Tea
+     Rs 50 = Rs 50; loser net +3 frames Rs 450 + his Biscuits Rs 30 = Rs 480. */
   var probe12={type:"bo",n:3,table:0,teamA:["__a"],teamB:["__b"],scoreA:2,scoreB:1,
     winnerSide:"A",status:"finished",ball:15,rate:150,nextBall:15,nextRate:150,
     custom:null,log:[{side:"A",ball:15,rate:150},{side:"B",ball:15,rate:150},
@@ -4066,7 +4140,7 @@ setInterval(function(){
              {name:"Biscuits / Snacks",price:30,qty:1,playerId:"__b"}]};
   var c12=computeCheckout(probe12,0,"A"), by12={};
   c12.charges.forEach(function(ch){ by12[ch.playerId]=(by12[ch.playerId]||0)+ch.amount; });
-  console.assert(by12.__a===-100&&by12.__b===330&&c12.canteenAmt===80,
+  console.assert(by12.__a===50&&by12.__b===480&&c12.canteenAmt===80,
     "Player-wise Best-of canteen check failed",c12);
   /* Legacy table canteen in Normal still bills to the first player only,
      exactly as before, and is not double-counted. */
@@ -4078,6 +4152,7 @@ setInterval(function(){
   c13.charges.forEach(function(ch){ by13[ch.playerId]=(by13[ch.playerId]||0)+ch.amount; });
   console.assert(by13.__a===50&&by13.__b===150&&c13.canteenAmt===50,
     "Legacy table canteen check failed",c13);
+  S.settings.billingRule=savedBilling; S.settings.advanceOn=savedAdvance;
 })();
 render();
 </script>
