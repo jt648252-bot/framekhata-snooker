@@ -997,8 +997,8 @@ function matchSoFar(m){
     return rs(mins*m.centuryRate)+" ("+mins+" min)";
   }
   if(m.type==="normal"){
-    return "Each player pays frames he lost · "+teamNames(m.teamA)+" lost "+m.scoreB+
-      ", "+teamNames(m.teamB)+" lost "+m.scoreA;
+    return "Each player pays frames he lost · "+teamNames(m.teamA)+" Lost "+m.scoreB+
+      ", "+teamNames(m.teamB)+" Lost "+m.scoreA;
   }
   var need=Math.ceil(m.n/2);
   var lead=Math.max(m.scoreA,m.scoreB);
@@ -1156,7 +1156,7 @@ function viewPlayerDetail(){
         '<td class="num '+(e.amount>0?"pos":e.amount<0?"neg":"")+'">'+(e.amount?(e.amount>0?"+":"")+rs(e.amount)
           :(e.type==="frame"||e.type==="winner")?rs(0):"—")+'</td></tr>';
     });
-    html+='</tbody></table></div><p class="small muted">+ frames/amount = added to the player account (balance due). − = payment, or frames deducted for a win / advance.</p>';
+    html+='</tbody></table></div><p class="small muted">+ frames/amount = added to the player account (balance due). − = payment, or frames deducted. Won shows only in advance; otherwise Lost.</p>';
   }
   return html;
 }
@@ -1350,7 +1350,7 @@ function renderStartForm(keep){
           ", each frame won -"+fmtFrames(r.won)+"</strong>. Net frames = frames lost x"+fmtFrames(r.lost)+
           " - frames won x"+fmtFrames(r.won)+", and <strong>every frame counts</strong>, even past the winning score. "+
           (s.n===3?"Example: 0-4 — loser 4 lost x2 = <strong>+8 frames to pay</strong>, winner 4 won x1 = <strong>-4 frames advance</strong>. At 2-1 the winner nets 0 and the loser +3. ":"")+
-          "Positive net = pay, negative net = advance, zero = settled for the match fee. The first frame is "+s.ball+" Ball ("+rs(rate)+
+          "Positive net = pay, negative net = advance, zero = settled for the match fee. <strong>Won shows only in advance; otherwise Lost.</strong> The first frame is "+s.ball+" Ball ("+rs(rate)+
           "); after every frame a popup asks whether the next frame is 6, 10 or 15 Ball. If ball types are mixed, net frames are valued at the <strong>average rate</strong> of the frames played."+
           (s.doubles?" In doubles, <strong>each player gets the full same net calculation</strong> (no split).":
             S.settings.billingRule==="split"?" Billing rule is set to both half each, so each net is halved.":""); })();
@@ -2107,13 +2107,13 @@ function computeCheckout(m,discount,payerSide){
     var lostByB=rateInfo.entries.filter(function(e){return e.side==="A";});
     var label="Normal Frames";
     distributeFrames(m.teamA,m.scoreB,1,"frame",
-      label+" lost "+m.scoreB+" frame"+(m.scoreB===1?"":"s")+
+      label+" \u2014 Lost "+m.scoreB+" frame"+(m.scoreB===1?"":"s")+
       (lostByA.length?" ("+ballCountText(lostByA)+")":"")+" \u2014 score "+m.scoreA+"-"+m.scoreB+
       " vs "+teamNames(m.teamB)+" ("+tableName(m.table)+")",
       effectiveRate,charges,entriesAmount(lostByA),
       isMixedBalls(lostByA)?"("+ballCountText(lostByA)+")":"");
     distributeFrames(m.teamB,m.scoreA,1,"frame",
-      label+" lost "+m.scoreA+" frame"+(m.scoreA===1?"":"s")+
+      label+" \u2014 Lost "+m.scoreA+" frame"+(m.scoreA===1?"":"s")+
       (lostByB.length?" ("+ballCountText(lostByB)+")":"")+" \u2014 score "+m.scoreA+"-"+m.scoreB+
       " vs "+teamNames(m.teamA)+" ("+tableName(m.table)+")",
       effectiveRate,charges,entriesAmount(lostByB),
@@ -2161,7 +2161,8 @@ function computeCheckout(m,discount,payerSide){
           kind:delta<0?"winner":"frame",rate:effectiveRate,calc:calc,
           detail:calc+(detailSummary?" \u00b7 "+detailSummary:"")+
             (capped?" (advance is off, account stopped at zero)":""),
-          note:calc+" \u2014 score "+m.scoreA+"-"+m.scoreB+ballNote+" vs "+
+          note:resultLabel(balance(pid).frames+delta,
+            balance(pid).amount+amt)+" \u2014 "+calc+" \u2014 score "+m.scoreA+"-"+m.scoreB+ballNote+" vs "+
             teamNames(side.opp)+" ("+tableName(m.table)+")"+
             (capped?" (advance is off, account stopped at zero)":"")});
       });
@@ -2296,12 +2297,20 @@ function frameWord(f){
   f=Math.abs(Number(f)||0);
   return fmtFrames(f)+" frame"+(f===1?"":"s");
 }
+/* Result label rule (user): show "Won" ONLY when the player is in
+   advance (negative net frames / Payable by Club). Every other case
+   shows "Lost" — including net zero/settled and net positive to pay. */
+function resultLabel(netFrames,netAmount){
+  return (Number(netFrames)<0||Number(netAmount)<0)?"Won":"Lost";
+}
 function rowInvolved(r){
   return !!r.calc||r.netAmount!==0||r.currentAmount!==0||r.prevAmount!==0||r.discount>0||
     r.currentFrames!==0||r.prevFrames!==0||r.canteenAmount>0;
 }
 function simplePlayerLines(r,ctx){
   ctx=ctx||{};
+  /* Century keeps its Winner/Loser status; frame accounts use Won/Lost. */
+  var rl=ctx.century?"":resultLabel(r.netFrames,r.netAmount);
   var frameAmt=r.currentAmount-r.canteenAmount;
   var parts=0;
   if(frameAmt!==0) parts++;
@@ -2311,25 +2320,27 @@ function simplePlayerLines(r,ctx){
   if(r.netAmount<0&&parts<=1){
     var advLine=(r.currentFrames<0&&frameAmt<0)
       ?{kind:"advance",label:"Payable by Club: "+rs(Math.abs(r.netAmount))+
-        " \u2014 "+r.name+" won, "+frameWord(r.currentFrames)+" advance"}
+        " \u2014 "+r.name+(rl?" \u2014 "+rl:"")+", "+frameWord(r.currentFrames)+" advance"}
       :{kind:"advance",label:"Payable by Club: "+rs(Math.abs(r.netAmount))+
-        " \u2014 "+r.name+" advance"+(r.prevFrames?" ("+frameWord(r.prevFrames)+")":"")};
-    if(r.calc) return [{kind:"head",label:r.name},{kind:"note",label:r.detail||r.calc},advLine];
+        " \u2014 "+r.name+(rl?" \u2014 "+rl:"")+", advance"+(r.prevFrames?" ("+frameWord(r.prevFrames)+")":"")};
+    if(r.calc) return [{kind:"head",label:r.name+(rl?" \u2014 "+rl:"")},{kind:"note",label:r.detail||r.calc},advLine];
     return r.detail?[advLine,{kind:"note",label:r.detail}]:[advLine];
   }
   var lines=[], head=r.name;
   if(r.calc)
-    head=r.name+(r.currentFrames>0?" \u2014 net +"+frameWord(r.currentFrames)+" to pay"
-      :r.currentFrames<0?" \u2014 net -"+frameWord(r.currentFrames)+" advance"
-      :" \u2014 net 0 frames, settled for match fee");
+    head=r.name+(rl?" \u2014 "+rl:"")+(r.currentFrames>0?" \u00b7 net +"+frameWord(r.currentFrames)+(rl==="Won"?" (still in advance)":" to pay")
+      :r.currentFrames<0?" \u00b7 net -"+frameWord(r.currentFrames)+(rl==="Won"?" advance":" deducted")
+      :" \u00b7 net 0 frames, settled for match fee");
   else if(r.currentFrames>0)
-    head=r.name+(ctx.both&&!ctx.normal?" \u2014 "+frameWord(r.currentFrames)+" played"
-      :" lost "+frameWord(r.currentFrames));
+    head=r.name+(rl?" \u2014 "+rl:"")+" \u00b7 "+frameWord(r.currentFrames)+
+      (ctx.both&&!ctx.normal?" played":" lost");
   else if(r.currentFrames<0)
-    head=r.name+" won \u2014 "+frameWord(r.currentFrames)+" deducted";
+    head=r.name+(rl?" \u2014 "+rl:"")+" \u00b7 "+frameWord(r.currentFrames)+" deducted";
   else if(ctx.century&&frameAmt>0)
     head=ctx.loserId&&r.playerId===ctx.loserId?r.name+" \u2014 Loser"
       :r.name+(ctx.minutes?" \u2014 "+ctx.minutes+" min":" \u2014 time charge");
+  else if(rl)
+    head=r.name+" \u2014 "+rl;
   lines.push({kind:"head",label:head});
   if(r.detail&&!(ctx.century&&ctx.loserId&&r.playerId===ctx.loserId))
     lines.push({kind:"note",label:r.detail});
@@ -2347,7 +2358,7 @@ function simplePlayerLines(r,ctx){
   if(r.discount>0) lines.push({label:"Discount",amount:-r.discount});
   if(r.netAmount<0)
     lines.push({kind:"advance",label:"Payable by Club: "+rs(Math.abs(r.netAmount))+
-      " \u2014 "+r.name+" advance"});
+      " \u2014 "+r.name+(rl?" \u2014 "+rl:"")+", advance"});
   else{
     lines.push({kind:"total",label:"TOTAL TO PAY",amount:r.netAmount});
     if(ctx.showPaid||r.paidAlloc!=null){
@@ -2708,9 +2719,10 @@ function saveCheckout(id){
     ", remaining payable by player "+rs(remaining)+
     (breakdown.filter(rowInvolved).length
       ?" | "+breakdown.filter(rowInvolved).map(function(r){
-          return r.name+": "+(r.calc?r.calc+" (net "+signedNetText(r.currentFrames)+")"
-            :r.currentFrames>0?"lost "+frameWord(r.currentFrames)
-            :r.currentFrames<0?"won, "+frameWord(r.currentFrames)+" deducted":"no frames")+
+          return r.name+": "+(r.calc?resultLabel(r.netFrames,r.netAmount)+" \u2014 "+r.calc+" (net "+signedNetText(r.currentFrames)+")"
+            :r.currentFrames>0?"Lost "+frameWord(r.currentFrames)
+            :r.currentFrames<0?resultLabel(r.netFrames,r.netAmount)+", "+frameWord(r.currentFrames)+" deducted"
+            :resultLabel(r.netFrames,r.netAmount)+", no frames")+
             ", today "+rs(r.currentAmount-r.discount)+
             (r.prevAmount?", previous "+signedRs(r.prevAmount):"")+
             ", total "+signedRs(r.netAmount)+", paid "+rs(r.paidAlloc)+
@@ -2750,7 +2762,7 @@ function billText(b){
       lines.push("Winner \u2014 no Century charge: "+b.centuryWinners.join(", "));
   }else{
     if(b.centuryAmt) lines.push("Today's time: "+rs(b.centuryAmt));
-    else lines.push(b.loserNames+" lost \u2014 "+frameWord(b.loserPlus),
+    else lines.push(b.loserNames+" \u2014 Lost \u00b7 "+frameWord(b.loserPlus),
       "Today's match: "+rs(b.frameAmt));
     (b.canteen||[]).forEach(function(x){lines.push(x.name+" \u00d7"+x.qty+": "+rs(x.price*x.qty));});
     if(b.discount) lines.push("Discount: \u2212"+rs(b.discount));
@@ -2786,7 +2798,7 @@ function receiptHTML(b){
     /* Paid now + Remaining are inside each player card above. */
   }else{
     if(b.centuryAmt) h+='<div class="line"><span>Today\'s time ('+b.minutes+' min)</span><span>'+rs(b.centuryAmt)+'</span></div>';
-    else h+='<div class="b" style="font-size:14px">'+esc(b.loserNames)+' lost \u2014 '+esc(frameWord(b.loserPlus))+'</div>'+
+    else h+='<div class="b" style="font-size:14px">'+esc(b.loserNames)+' \u2014 Lost \u00b7 '+esc(frameWord(b.loserPlus))+'</div>'+
       '<div class="line"><span>Today\'s match</span><span>'+rs(b.frameAmt)+'</span></div>';
     (b.canteen||[]).forEach(function(x){
       h+='<div class="line"><span>'+esc(x.name)+' \u00d7 '+x.qty+'</span><span>'+rs(x.price*x.qty)+'</span></div>'; });
@@ -2874,6 +2886,7 @@ function settlementData(pid){
 function simpleSettlementLines(pid,d,discount,paid,method){
   var name=playerName(pid), signedNet=d.totalBefore-discount;
   var netFrames=Math.round((d.prev.frames+d.matchFrames)*100)/100;
+  var rl=(d.detail&&d.detail.indexOf("Century:")===0)?"":resultLabel(netFrames,signedNet);
   var frameAmt=d.matchShare-d.canteenShare;
   if(!d.items.length&&d.prev.amount===0&&d.prev.frames===0&&!discount)
     return [{kind:"note",label:"Nothing to settle \u2014 "+name+"'s account is clear."}];
@@ -2885,19 +2898,20 @@ function simpleSettlementLines(pid,d,discount,paid,method){
   if(signedNet<0&&parts<=1){
     var advLine2=(d.matchFrames<0&&frameAmt<0)
       ?{kind:"advance",label:"Payable by Club: "+rs(Math.abs(signedNet))+
-        " \u2014 "+name+" won, "+frameWord(d.matchFrames)+" advance"}
+        " \u2014 "+name+(rl?" \u2014 "+rl:"")+", "+frameWord(d.matchFrames)+" advance"}
       :{kind:"advance",label:"Payable by Club: "+rs(Math.abs(signedNet))+
-        " \u2014 "+name+" advance"+(d.prev.frames?" ("+frameWord(d.prev.frames)+")":"")};
-    return d.detail?[{kind:"head",label:name},{kind:"note",label:d.detail},advLine2]:[advLine2];
+        " \u2014 "+name+(rl?" \u2014 "+rl:"")+", advance"+(d.prev.frames?" ("+frameWord(d.prev.frames)+")":"")};
+    return d.detail?[{kind:"head",label:name+(rl?" \u2014 "+rl:"")},{kind:"note",label:d.detail},advLine2]:[advLine2];
   }
   var lines=[];
   lines.push({kind:"head",label:d.detail&&d.detail.indexOf("lost x")>=0
-    ?name+(d.matchFrames>0?" \u2014 net +"+frameWord(d.matchFrames)+" to pay"
-      :d.matchFrames<0?" \u2014 net -"+frameWord(d.matchFrames)+" advance"
-      :" \u2014 net 0 frames, settled for match fee")
-    :d.matchFrames>0?name+" lost "+frameWord(d.matchFrames)
-    :d.matchFrames<0?name+" won \u2014 "+frameWord(d.matchFrames)+" deducted"
-    :d.detail&&d.detail.indexOf("Century:")===0?name+" \u2014 Loser":name});
+    ?name+(rl?" \u2014 "+rl:"")+(d.matchFrames>0?" \u00b7 net +"+frameWord(d.matchFrames)+(rl==="Won"?" (still in advance)":" to pay")
+      :d.matchFrames<0?" \u00b7 net -"+frameWord(d.matchFrames)+(rl==="Won"?" advance":" deducted")
+      :" \u00b7 net 0 frames, settled for match fee")
+    :d.matchFrames>0?name+(rl?" \u2014 "+rl:"")+" \u00b7 "+frameWord(d.matchFrames)+" lost"
+    :d.matchFrames<0?name+(rl?" \u2014 "+rl:"")+" \u00b7 "+frameWord(d.matchFrames)+" deducted"
+    :d.detail&&d.detail.indexOf("Century:")===0?name+" \u2014 Loser"
+    :name+(rl?" \u2014 "+rl:"")});
   if(d.detail) lines.push({kind:"note",label:d.detail});
   if(d.items.length&&(frameAmt!==0||(!d.prev.amount&&!d.canteenShare)))
     lines.push({label:"Today's match"+
@@ -2912,7 +2926,7 @@ function simpleSettlementLines(pid,d,discount,paid,method){
   if(discount>0) lines.push({label:"Discount",amount:-discount});
   if(signedNet<0)
     lines.push({kind:"advance",label:"Payable by Club: "+rs(Math.abs(signedNet))+
-      " \u2014 "+name+" advance"});
+      " \u2014 "+name+(rl?" \u2014 "+rl:"")+", advance"});
   else{
     lines.push({kind:"total",label:"TOTAL TO PAY",amount:signedNet});
     if(paid!=null){
@@ -3051,8 +3065,10 @@ function saveSettlement(pid){
         ": "+i.c.charges.filter(function(ch){return ch.kind==="frame"||ch.kind==="winner"||ch.kind==="century";})
           .map(function(ch){return playerName(ch.playerId)+" "+
             (ch.kind==="century"?"loser, "+(ch.detail||"century")
-              :ch.calc?ch.calc+" (net "+signedNetText(ch.frames)+")"
-              :ch.frames>0?"lost "+frameWord(ch.frames):"won, "+frameWord(ch.frames)+" deducted")+
+              :ch.calc?(ch.note&&ch.note.indexOf("Won")===0?"Won \u2014 ":"Lost \u2014 ")+ch.calc+" (net "+signedNetText(ch.frames)+")"
+              :ch.frames>0?"Lost "+frameWord(ch.frames)
+              :ch.frames<0?(ch.note&&ch.note.indexOf("Won")===0?"Won":"Lost")+", "+frameWord(ch.frames)+" deducted"
+              :"Lost, no frames")+
             " "+signedRs(ch.amount);}).join(", ");
     }).join("; "):""));
   save(); render();
@@ -3328,8 +3344,9 @@ function exportReportsCSV(){
   line("Date","Time","Table","Match","Players","Score","Frames","Canteen (Rs)","Discount (Rs)","Total (Rs)","Paid (Rs)","Balance due (Rs)","Method","Player charges");
   bills.slice().sort(function(a,b){return a.ts-b.ts;}).forEach(function(b){
     var perPlayer=(b.breakdown||[]).filter(rowInvolved).map(function(r){
-      return r.name+": "+(r.currentFrames>0?"lost "+fmtFrames(r.currentFrames)+" frames"
-        :r.currentFrames<0?"won, "+fmtFrames(Math.abs(r.currentFrames))+" deducted":"no frames")+
+      return r.name+": "+(r.currentFrames>0?"Lost "+fmtFrames(r.currentFrames)+" frames"
+        :r.currentFrames<0?resultLabel(r.netFrames,r.netAmount)+", "+fmtFrames(Math.abs(r.currentFrames))+" deducted"
+        :resultLabel(r.netFrames,r.netAmount)+", no frames")+
         ", today Rs "+(r.currentAmount-r.discount)+
         (r.canteenAmount?", canteen Rs "+r.canteenAmount+
           (r.canteenDetail?" ("+r.canteenDetail+")":""):"")+
@@ -3430,7 +3447,7 @@ function viewSettings(){
     'Canteen is charged to that player personally on his own checkout card.</div></div></div>'+
     '<div class="notice" style="margin-top:14px"><strong>Best-of: each frame lost +L, each frame won -W (Bo3 +2/-1, Bo5 +3/-2, Bo7 +4/-3, Bo9 +5/-4, Bo11 +6/-5).</strong> '+
     'Net frames = frames lost x L - frames won x W. Example Bo3 at 0-4: loser 4 lost x2 = 8 frames to pay, winner 4 won x1 = -4 frames advance. '+
-    'Positive net = pay, negative net = advance, zero = settled for the match fee.</div>'+
+    'Positive net = pay, negative net = advance, zero = settled for the match fee. <strong>Won shows only in advance; otherwise Lost.</strong></div>'+
     '<div class="switchrow"><div><div class="t">Negative net becomes an advance</div>'+
     '<div class="d">ON: a negative Best-of net becomes an advance (Bo3 won 4-0 at zero account = -4 advance). OFF: the net below zero stops at zero \u2014 it only offsets previous pending frames.</div></div>'+
     '<label class="switch"><input type="checkbox" id="set-advance" '+(st.advanceOn?"checked":"")+'><span class="track"></span></label></div>'+
@@ -4152,6 +4169,24 @@ setInterval(function(){
   c13.charges.forEach(function(ch){ by13[ch.playerId]=(by13[ch.playerId]||0)+ch.amount; });
   console.assert(by13.__a===50&&by13.__b===150&&c13.canteenAmt===50,
     "Legacy table canteen check failed",c13);
+  /* Won/Lost label rule: Won ONLY in advance, otherwise Lost.
+     Bo3 0-4: advance player Won, payer Lost. Bo3 2-1: BOTH Lost
+     (winner net 0). Bo3 2-0: winner net -2 Won, loser Lost. */
+  var lbl04=boProbe(3,0,4), lbl21=boProbe(3,2,1), lbl20=boProbe(3,2,0);
+  console.assert(lbl04.by.__b.note.indexOf("Won")===0&&
+    lbl04.by.__a.note.indexOf("Lost")===0&&
+    lbl21.by.__a.note.indexOf("Lost")===0&&lbl21.by.__b.note.indexOf("Lost")===0&&
+    lbl20.by.__a.note.indexOf("Won")===0&&lbl20.by.__b.note.indexOf("Lost")===0,
+    "Won-only-in-advance label check failed",lbl04,lbl21,lbl20);
+  function lblRow(cur,net){ return {name:"P",currentFrames:cur,
+    currentAmount:cur*150,canteenAmount:0,canteenDetail:"",discount:0,
+    detail:"calc",calc:"calc",prevFrames:net-cur,prevAmount:(net-cur)*150,
+    netFrames:net,netAmount:net*150}; }
+  console.assert(simplePlayerLines(lblRow(-4,-4),{})[0].label.indexOf("Won")>=0&&
+    simplePlayerLines(lblRow(8,8),{})[0].label.indexOf("Lost")>=0&&
+    simplePlayerLines(lblRow(0,0),{})[0].label.indexOf("Lost")>=0&&
+    simplePlayerLines(lblRow(-2,3),{})[0].label.indexOf("Lost")>=0,
+    "Checkout Won/Lost head label check failed");
   S.settings.billingRule=savedBilling; S.settings.advanceOn=savedAdvance;
 })();
 render();
