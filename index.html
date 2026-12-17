@@ -126,6 +126,16 @@ nav.tabs button:active{transform:scale(.97)}
 .table-card.playing .neg-score{color:#ff9d94}
 .table-card.closed{opacity:.75}
 .table-card.closed:before{background:var(--muted)}
+/* Live Tables cards: all text middle (center) aligned */
+.table-card{text-align:center}
+.table-card>.row.spread{flex-direction:column;justify-content:center;align-items:center;gap:8px;text-align:center}
+.table-card .badge{text-align:center}
+.table-card .vs,.table-card .vs .side,.table-card .vs .mid,
+.table-card .vs .name,.table-card .vs .score{text-align:center}
+.table-card p,.table-card .small,.table-card .muted{text-align:center}
+.table-card .mini-player{justify-content:center;text-align:center;flex-wrap:wrap}
+.table-card .mini-player .mn{text-align:center}
+.table-card .btn{text-align:center;justify-content:center}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .spread{justify-content:space-between}
 .muted{color:var(--muted)} .small{font-size:13px} .tiny{font-size:12px}
