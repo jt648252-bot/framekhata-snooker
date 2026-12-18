@@ -91,9 +91,12 @@ header.top .inner{max-width:1100px;margin:0 auto;display:flex;align-items:center
   color:#111;font-weight:900;font-size:17px;
   border:2px solid rgba(242,214,124,.9);
   box-shadow:0 8px 20px rgba(0,0,0,.55),0 0 0 4px rgba(232,198,90,.14),inset 0 -7px 13px rgba(0,0,0,.4)}
-header.top h1{font-size:23px;line-height:1.12;font-weight:900}
+header.top .brand{flex:1 1 200px;min-width:0}
+header.top h1{font-size:23px;line-height:1.12;font-weight:900;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+header.top .sub{overflow-wrap:anywhere}
 header.top .sub{font-size:13px;color:rgba(255,255,255,.84);margin-top:3px;font-weight:600}
-.topstats{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.topstats{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;flex:none}
 .topstats .chip{background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.24);
   -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
   padding:8px 14px;border-radius:999px;font-size:13.5px;font-weight:800;white-space:nowrap;
@@ -483,7 +486,7 @@ table.led.account-history th.num,table.led.account-history td.num{
 .bar-fill{background:linear-gradient(90deg,#0a7a42,#3ecf82);height:100%;border-radius:999px}
 .receipt{width:80mm;max-width:100%;margin:0 auto;font-family:ui-monospace,Menlo,Consolas,monospace;
   font-size:13px;line-height:1.5;color:#000;background:#fff;padding:10px 6px}
-.receipt .c{text-align:center}.receipt .b{font-weight:800}.receipt .dash{border-top:1px dashed #000;margin:7px 0}
+.receipt .c{text-align:center}.receipt .b{font-weight:800;overflow-wrap:anywhere}.receipt .dash{border-top:1px dashed #000;margin:7px 0}
 .receipt .line{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .receipt .line>span:first-child{min-width:0;overflow-wrap:break-word}
 .receipt .line>span:last-child{white-space:nowrap;text-align:right}
@@ -689,7 +692,7 @@ html[data-theme="light"] .bar-track{background:rgba(10,60,35,.15)}
 <body>
 <header class="top"><div class="inner">
   <div class="ball" aria-hidden="true">8</div>
-  <div><h1 id="club-name">FrameKhata Snooker Club</h1><div class="sub" id="club-sub">Snooker Club Manager</div></div>
+  <div class="brand"><h1 id="club-name">FrameKhata Snooker Club</h1><div class="sub" id="club-sub">Snooker Club Manager</div></div>
   <div class="topstats" id="topstats"></div>
   <button class="theme-toggle" id="theme-toggle" data-action="toggle-theme" aria-label="Switch to light theme"><span class="tic" aria-hidden="true">☀️</span><span id="theme-toggle-label">Light</span></button>
 </div></header>
@@ -781,6 +784,7 @@ function normalizeState(st){
   ["players","matches","ledger","bills","expenses","shifts","audit"].forEach(function(k){
     if(!Array.isArray(st[k])) st[k]=[]; });
   if(st.currentShift===undefined) st.currentShift=null;
+  if(typeof st.settings.clubName!=="string") st.settings.clubName=d.settings.clubName;
   if(st.settings.lowStockThreshold==null) st.settings.lowStockThreshold=5;
   if(!Array.isArray(st.settings.canteen)) st.settings.canteen=d.settings.canteen;
   st.settings.canteen.forEach(function(c){ if(c.stock===undefined) c.stock=null; });
@@ -1240,10 +1244,25 @@ function todayIncome(){
   S.ledger.forEach(function(e){ if(isIncome(e)&&sameDay(e.ts)) total+=incomeOf(e); });
   return total;
 }
-function renderChrome(){
-  document.getElementById("club-name").textContent = S.settings.clubName || "FrameKhata";
-  document.getElementById("club-sub").textContent =
+/* One club name for the whole app: the name saved in Settings shows on
+   the top bar (every screen), bill slips, print, copy, WhatsApp and
+   reports. Empty name falls back to the FrameKhata brand. */
+function clubDisplayName(name){
+  var raw=name==null?(S.settings&&S.settings.clubName):name;
+  var n=String(raw==null?"":raw).trim();
+  return n||"FrameKhata";
+}
+function updateClubHeader(name){
+  var display=clubDisplayName(name);
+  var h=document.getElementById("club-name");
+  if(h){ h.textContent=display; h.title=display; }
+  var sub=document.getElementById("club-sub");
+  if(sub) sub.textContent=
+    (display.indexOf("FrameKhata")===0?"":"FrameKhata · ")+
     "Snooker Club Manager · "+fmtDate(Date.now())+(offPeakActive()?" · Off-peak rate ON":"");
+}
+function renderChrome(){
+  updateClubHeader();
   var playing=S.matches.length, free=0;
   for(var t=0;t<S.settings.tableCount;t++) if(!activeMatchOnTable(t)&&!S.settings.tableClosed[t]) free++;
   document.getElementById("topstats").innerHTML =
@@ -1463,7 +1482,7 @@ function viewPlayerDetail(){
   return html;
 }
 function reminderText(p,b){
-  return "Hello "+p.name+", this is a reminder from "+S.settings.clubName+": "+
+  return "Hello "+p.name+", this is a reminder from "+clubDisplayName()+": "+
     "your account has "+fmtFrames(b.frames)+" frames ("+rs(b.amount)+") remaining. Thank you!";
 }
 function waLink(phone,text){
@@ -3052,7 +3071,7 @@ function centuryBillFields(m,c){
       return playerName(cp.playerId)+" (Winner "+cp.finishOrder+", "+cp.score+" / "+m.target+")"; })};
 }
 function billText(b){
-  var lines=[S.settings.clubName,fmtDT(b.ts),tableName(b.table)+" \u00b7 "+b.matchLabel+(b.score?" \u00b7 Score "+b.score:"")+(b.minutes?" \u00b7 "+b.minutes+" min":""),
+  var lines=[clubDisplayName(),fmtDT(b.ts),tableName(b.table)+" \u00b7 "+b.matchLabel+(b.score?" \u00b7 Score "+b.score:"")+(b.minutes?" \u00b7 "+b.minutes+" min":""),
     billPlayersText(b)].concat(b.ballCounts?["Frames: "+b.ballCounts]:[])
     .concat(["------------------------------"]);
   if(b.breakdown&&b.breakdown.length){
@@ -3080,7 +3099,7 @@ function billText(b){
   return lines.join("\n");
 }
 function receiptHTML(b){
-  var h='<div class="receipt"><div class="c b" style="font-size:16px">'+esc(S.settings.clubName)+'</div>'+
+  var h='<div class="receipt"><div class="c b" style="font-size:16px">'+esc(clubDisplayName())+'</div>'+
     '<div class="c">'+esc(fmtDT(b.ts))+'</div><div class="dash"></div>'+
     '<div class="b">'+esc(tableName(b.table))+'</div><div>'+esc(b.matchLabel)+
     (b.score?" \u00b7 Score "+esc(b.score):"")+(b.minutes?" \u00b7 "+b.minutes+" min":"")+'</div>'+
@@ -3377,7 +3396,7 @@ function saveSettlement(pid){
   var b=balance(pid);
   var signedNet=x.signedNet!=null?x.signedNet:d.totalBefore-x.discount;
   var netFrames=Math.round((d.prev.frames+d.matchFrames)*100)/100;
-  var settleLines=[S.settings.clubName,fmtDT(now),"Settlement \u2014 "+p.name,
+  var settleLines=[clubDisplayName(),fmtDT(now),"Settlement \u2014 "+p.name,
     "------------------------------"]
     .concat(linesText(simpleSettlementLines(pid,d,x.discount,x.paid,method)));
   settleLines.push("Thank you!");
@@ -3634,7 +3653,7 @@ function exportReportsCSV(){
   var bills=S.bills.filter(function(b){return inRange(b.ts,r);});
   var income=payments.reduce(function(x,e){return x+incomeOf(e);},0);
   var expTotal=expenses.reduce(function(x,e){return x+e.amount;},0);
-  line(S.settings.clubName+" — Report",r.label);
+  line(clubDisplayName()+" — Report",r.label);
   line("Income (Rs)",income); line("Expenses (Rs)",expTotal); line("Net (Rs)",income-expTotal);
   line("Bills made",bills.length); line("");
   line("PAYMENTS"); line("Date","Time","Player","Type","Method","Table","Amount (Rs)","Note");
@@ -3719,7 +3738,8 @@ function viewSettings(){
     '<button class="segbtn'+(th==="dark"?" sel":"")+'" data-action="set-theme" data-theme-value="dark" aria-pressed="'+(th==="dark")+'">\uD83C\uDF19 Dark</button>'+
     '</div></div>';
   html+='<div class="card" style="margin-top:14px"><h3>Club and tables</h3>'+
-    '<label class="f" for="set-club">Club name</label><input type="text" id="set-club" value="'+esc(st.clubName)+'">'+
+    '<label class="f" for="set-club">Club name</label><input type="text" id="set-club" maxlength="60" placeholder="FrameKhata" value="'+esc(st.clubName)+'">'+
+    '<p class="small muted" style="margin:7px 0 0">This name shows on the top bar in the whole app and on bill slips. It updates on the top bar as you type; tap Save settings to keep it. Leave empty to show FrameKhata.</p>'+
     '<label class="f" for="set-tables">Number of tables</label><input type="number" id="set-tables" min="1" max="30" value="'+st.tableCount+'">'+
     '<div id="set-table-rows">'+tableSettingRows()+'</div></div>';
   html+='<div class="card" style="margin-top:14px"><h3>Frame rates</h3><div class="cols3">'+
@@ -3819,7 +3839,7 @@ function tableSettingRows(){
 }
 function readSettingsForm(){
   var st=S.settings;
-  st.clubName=val("set-club")||st.clubName;
+  st.clubName=val("set-club"); /* empty is allowed: top bar then shows FrameKhata */
   var count=Math.min(30,Math.max(1,numVal("set-tables")||st.tableCount));
   for(var t=0;t<st.tableCount;t++){
     var nameEl=document.getElementById("set-tname-"+t), rateEl=document.getElementById("set-trate-"+t);
@@ -4190,13 +4210,13 @@ document.addEventListener("click",function(ev){
     readSettingsForm();
     var afterRates=JSON.stringify(S.settings.rates)+"|"+S.settings.centuryRate;
     var afterStock=S.settings.canteen.map(function(c){return c.name+"="+(c.stock==null?"unlimited":c.stock);}).join(", ");
-    audit("Settings changed", "Club "+S.settings.clubName+", "+S.settings.tableCount+" tables, 15-ball "+
+    audit("Settings changed", "Club "+clubDisplayName()+", "+S.settings.tableCount+" tables, 15-ball "+
       rs(S.settings.rates["15"])+", 10-ball "+rs(S.settings.rates["10"])+", 6-ball "+rs(S.settings.rates["6"])+
       ", century "+rs(S.settings.centuryRate)+"/min"+(beforeRates!==afterRates?" (rates changed)":""));
     if(beforeStock!==afterStock)
       audit("Stock edited", "Before: "+beforeStock+" → After: "+afterStock);
     save(); render();
-    toast("Settings saved. Frame rate for 15 ball: "+rs(S.settings.rates["15"]));
+    toast("Settings saved — top bar now shows "+clubDisplayName()+". Frame rate for 15 ball: "+rs(S.settings.rates["15"]));
   }
   else if(a==="export-backup") exportBackup();
   else if(a==="reset-data"){
@@ -4211,6 +4231,7 @@ document.addEventListener("click",function(ev){
   }
 });
 document.addEventListener("input",function(ev){
+  if(ev.target.id==="set-club") updateClubHeader(ev.target.value);
   if(ev.target.id==="player-search"){
     ui.search=ev.target.value;
     var pos=ev.target.selectionStart;
