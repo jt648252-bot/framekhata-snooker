@@ -428,6 +428,8 @@ table.led.account-history th.num,table.led.account-history td.num{
 .player-bill:first-child{padding-top:2px}
 .player-bill:last-child{border-bottom:0;padding-bottom:2px}
 .player-bill .pname{font-size:17.5px;font-weight:900;margin-bottom:5px}
+.slip-share{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.slip-share .btn{min-width:0;padding:9px 6px;font-size:13.5px;text-align:center;justify-content:center}
 .bill .line.total-pay{font-size:21px;font-weight:900;
   border-top:1.5px solid rgba(232,198,90,.45);margin-top:8px;padding-top:10px}
 .final-line{margin-top:15px;padding:15px;border-radius:16px;font-size:17.5px;font-weight:900;
@@ -491,6 +493,39 @@ html[data-theme="light"] .picker-inline{border-color:rgba(10,122,66,.5);
   background:rgba(10,122,66,.06)}
 html[data-theme="light"] .picker-row{border-color:rgba(10,60,35,.2)}
 html[data-theme="light"] .picker-row.sel{border-color:rgba(10,122,66,.6);background:var(--green-bg)}
+/* Start match step 2: big ball buttons + summary */
+.ballrow{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.ballrow .ballbtn{min-height:88px;padding:12px 6px;border-radius:20px;border:1.5px solid rgba(255,255,255,.18);
+  background:rgba(255,255,255,.06);color:var(--ink);font:inherit;text-align:center;
+  transition:all .15s var(--ease)}
+.ballrow .ballbtn:active{transform:scale(.97)}
+.ballrow .ballbtn .bb-n{display:block;font-size:25px;font-weight:900;line-height:1.15}
+.ballrow .ballbtn .bb-l{display:block;font-size:13px;font-weight:800;letter-spacing:.04em}
+.ballrow .ballbtn .bb-r{display:block;margin-top:5px;font-size:13px;color:var(--muted);font-weight:750}
+.ballrow .ballbtn.sel{background:var(--grad-felt);border-color:rgba(94,227,154,.5);color:#fff;
+  box-shadow:0 10px 22px rgba(10,122,66,.42),inset 0 1px 0 rgba(255,255,255,.3)}
+.ballrow .ballbtn.sel .bb-r{color:#dff5e6}
+.sm-summary{margin-top:16px;padding:14px 16px;border-radius:18px;border:1.5px solid rgba(242,214,124,.45);
+  background:rgba(232,198,90,.08);line-height:1.55;overflow-wrap:anywhere}
+.sm-summary .ss-main{font-size:16.5px;font-weight:850}
+html[data-theme="light"] .ballrow .ballbtn{border-color:rgba(10,60,35,.26);background:#ffffff}
+html[data-theme="light"] .ballrow .ballbtn.sel{background:var(--grad-felt);border-color:rgba(10,122,66,.5);color:#fff}
+html[data-theme="light"] .sm-summary{border-color:rgba(160,120,20,.45);background:rgba(232,198,90,.14)}
+/* Best of [odd number] pill */
+.bestof-chip{display:inline-flex;align-items:center;gap:4px;min-height:49px;padding:4px 6px 4px 8px;
+  border-radius:999px;border:1.5px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);
+  transition:all .15s var(--ease)}
+.bestof-chip.sel{background:var(--grad-felt);border-color:rgba(94,227,154,.4);
+  box-shadow:0 10px 22px rgba(10,122,66,.42),inset 0 1px 0 rgba(255,255,255,.3)}
+.bestof-label{min-height:40px;padding:6px 8px;border:0;background:transparent;color:var(--ink);
+  font:inherit;font-weight:800;font-size:15px;cursor:pointer}
+.bestof-chip.sel .bestof-label{color:#fff}
+.bestof-chip input{width:60px;min-height:40px;padding:6px 4px;border-radius:999px;text-align:center;
+  font-size:17px;font-weight:900}
+.bestof-chip.sel input{background:#ffffff;color:#0b3d24;border-color:rgba(255,255,255,.7)}
+html[data-theme="light"] .bestof-chip{border-color:rgba(10,60,35,.26);background:#ffffff}
+html[data-theme="light"] .bestof-chip.sel{background:var(--grad-felt);border-color:rgba(10,122,66,.4)}
+.bestof-edit{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .qtybtn{min-width:46px;min-height:46px;border-radius:15px;border:1.5px solid rgba(255,255,255,.18);
   background:rgba(255,255,255,.07);color:var(--ink);font-size:20px;font-weight:850;
   box-shadow:var(--shadow);transition:transform .13s var(--ease)}
@@ -1689,7 +1724,7 @@ function startMatchForm(table){
       "Add player", function(){ navTo("players",null); playerForm(null); });
     return;
   }
-  startSel={table:table,type:"bo",n:3,ball:15,doubles:false,centuryPlayers:[],target:100,
+  startSel={table:table,step:1,type:"bo",n:3,bestOf:3,bestOfRaw:"3",ball:15,doubles:false,extraPlayers:[],target:100,
     a:"",b:"",a2:"",b2:"",centuryAdd:""};
   pickerSlot=null; pickerQuery="";
   renderStartForm();
@@ -1740,13 +1775,23 @@ function pickerInlineHTML(slot){
 }
 function pickerSlotLabel(slot){
   return {a:"Player A",b:"Player B",a2:"Player A2 (partner)",b2:"Player B2 (partner)",
-    "century-add":"Add a player"}[slot]||"Select player";
+    "century-add":"Add extra player (Century)"}[slot]||"Select player";
+}
+/* Frame-match player ids (A/B, plus partners in doubles), in order. */
+function startFrameIds(s){
+  return (s.doubles?[s.a,s.a2,s.b,s.b2]:[s.a,s.b]).filter(Boolean);
+}
+/* Every selected player: frame players + optional Century extras. */
+function startAllIds(s){
+  var out=startFrameIds(s);
+  (s.extraPlayers||[]).forEach(function(pid){ if(pid&&out.indexOf(pid)<0) out.push(pid); });
+  return out;
 }
 function pickerExcludedIds(slot){
   var s=startSel; if(!s) return [];
-  if(slot==="century-add") return (s.centuryPlayers||[]).slice();
+  if(slot==="century-add") return startAllIds(s);
   return (s.doubles?["a","b","a2","b2"]:["a","b"]).filter(function(k){return k!==slot;})
-    .map(function(k){return s[k];}).filter(Boolean);
+    .map(function(k){return s[k];}).filter(Boolean).concat(s.extraPlayers||[]);
 }
 function pickerSelectedId(slot){
   var s=startSel; if(!s) return "";
@@ -1827,96 +1872,195 @@ function pickPlayer(pid){
   else startSel[slot]=pid||"";
   closePlayerPicker(); /* select + collapse inline, same sheet */
 }
+/* Start match is 2 popups: step 1 select players only, step 2 match
+   type + ball options. Each step is its own sheet in the back stack, so
+   back goes step 2 -> step 1 (players kept) -> closed. */
+function validateStartPlayers(){
+  var s=startSel;
+  var need=s.doubles?[["a","Player A"],["a2","Player A2 (partner)"],
+                      ["b","Player B"],["b2","Player B2 (partner)"]]
+                    :[["a","Player A"],["b","Player B"]];
+  for(var i=0;i<need.length;i++)
+    if(!s[need[i][0]]) return "Please select "+need[i][1]+".";
+  var ids=startAllIds(s);
+  if(new Set(ids).size!==ids.length) return "The same player cannot be selected twice.";
+  var busy=startFrameIds(s).filter(function(id){
+    var mm=matchOfPlayer(id); return mm&&mm.status!=="finished"; });
+  if(busy.length) return playerName(busy[0])+" is already playing.";
+  return "";
+}
+function goStartOptions(){
+  var err=document.getElementById("sm-err");
+  var msg=validateStartPlayers();
+  if(msg){ if(err) err.textContent=msg; return; }
+  pickerSlot=null; pickerQuery="";
+  startSel.step=2;
+  renderStartForm(true);
+}
+function backToStartPlayers(){
+  pickerSlot=null; pickerQuery="";
+  var topKey=(typeof navTop==="function"&&navTop().sheetKey)||"";
+  if(topKey.indexOf("start-match-options:")===0&&navStack.length>1){ goBackInternal(); return; }
+  if(startSel){ startSel.step=1; renderStartForm(true); }
+}
 function renderStartForm(keep){
   var s=startSel;
+  if(!s) return;
   /* Selections live only in startSel (the picker writes there); the
      hidden inputs just mirror them for the form. Never read selections
      back from the DOM: back-navigation field restore can hold a stale
      snapshot from before the picker opened. */
-  if(!keep){ s.a=""; s.b=""; s.a2=""; s.b2=""; s.centuryAdd=""; }
-  var prev={a:s.a||"",b:s.b||"",a2:s.a2||"",b2:s.b2||""};
-  if(!Array.isArray(s.centuryPlayers)) s.centuryPlayers=[];
+  if(!keep){ s.a=""; s.b=""; s.a2=""; s.b2=""; s.centuryAdd=""; s.extraPlayers=[]; s.step=1; }
+  if(!Array.isArray(s.extraPlayers)) s.extraPlayers=[];
   if(keep&&document.getElementById("sm-target")) s.target=numVal("sm-target")||100;
-  if(s.type==="century"&&s.centuryPlayers.length===0){
-    [prev.a,prev.b,prev.a2,prev.b2].forEach(function(pid){
-      if(pid&&s.centuryPlayers.indexOf(pid)<0) s.centuryPlayers.push(pid); });
-  }
+  if(keep&&document.getElementById("sm-bestof")) s.bestOfRaw=document.getElementById("sm-bestof").value;
+  if(s.step===2){ renderStartOptions(); return; }
+  var total=startAllIds(s).length;
+  var playersHTML='<div class="chips" style="margin-top:12px">'+
+    '<button class="chipbtn'+(!s.doubles?" sel":"")+'" data-action="sm-doubles" data-v="0">Singles (1 vs 1)</button>'+
+    '<button class="chipbtn'+(s.doubles?" sel":"")+'" data-action="sm-doubles" data-v="1">Doubles (2 vs 2)</button></div>'+
+    '<label class="f">Player A'+(s.doubles?" (Team A)":"")+'</label>'+playerField("a","sm-a",s.a)+
+    (s.doubles?'<label class="f">Player A2 (partner)</label>'+playerField("a2","sm-a2",s.a2):"")+
+    '<label class="f">Player B'+(s.doubles?" (Team B)":"")+'</label>'+playerField("b","sm-b",s.b)+
+    (s.doubles?'<label class="f">Player B2 (partner)</label>'+playerField("b2","sm-b2",s.b2):"")+
+    '<div class="btnrow"><button class="btn sm" data-action="sm-add-player">＋ Add a new player here</button></div>'+
+    '<label class="f">Add more players (Century only, optional)</label>'+
+    '<p class="small muted" style="margin:0 0 4px">Only for Century with more players. '+
+    'The players above are already included; extra players here play only if you choose '+
+    'Century in the next step. Total selected: <strong>'+total+'</strong> (maximum 10).</p>'+
+    (s.extraPlayers.length
+      ?'<div class="bill" style="padding:6px 14px;margin-top:8px">'+s.extraPlayers.map(function(pid){
+          return '<div class="mini-player"><span class="mn">'+esc(playerName(pid))+' (extra)</span>'+
+            '<button class="btn sm danger" data-action="sm-century-remove" data-id="'+pid+'">Remove</button></div>';
+        }).join("")+'</div>'
+      :"")+
+    playerField("century-add","sm-century-add",s.centuryAdd)+
+    '<div class="btnrow" style="margin-top:10px">'+
+    '<button class="btn" data-action="sm-century-add">＋ Add extra player</button></div>';
+  openSheet(sheetHead("Start match — "+tableName(s.table),
+      "Step 1 of 2 · Select players"+(offPeakActive()?" · Off-peak / student rate is active":""))+
+    playersHTML+
+    '<div id="sm-err" class="small" style="color:var(--red);margin-top:8px"></div>'+
+    '<div class="btnrow sheet-foot"><button class="btn" data-action="close-sheet">Cancel</button>'+
+    '<button class="btn primary" data-action="sm-next">▶ Start match</button></div>',
+    "start-match:"+s.table,function(){ if(startSel){ startSel.step=1; renderStartForm(true); } });
+}
+/* Best of is one option with an odd-number text box (3, 5, 7, 9, 11,
+   13...). Single Frame stays its own option (stored as bo n=1). */
+function validBestOf(v){
+  var n=Number(String(v==null?"":v).trim());
+  return (Number.isInteger(n)&&n>=3&&n%2===1)?n:0;
+}
+function startTypeLabel(s){
+  if(s.type==="century") return "Century / Time";
+  if(s.type==="normal") return "Normal Frames";
+  if(s.n===1) return "Single Frame";
+  return validBestOf(s.bestOfRaw==null?s.n:s.bestOfRaw)?"Best of "+s.n:"Best of —";
+}
+function startRuleHTML(s){
   var rate=frameRateFor(s.table,s.ball,s.doubles);
-  var types=[[1,"Single Frame"],[3,"Best of 3"],[5,"Best of 5"],[7,"Best of 7"],[9,"Best of 9"],[11,"Best of 11"]];
-  var rule = s.type==="century"
-    ? "Century rule: add <strong>2 or more players</strong> and set the <strong>decided score to complete</strong> (target). "+
+  if(s.type==="century")
+    return "Century rule: <strong>2 or more players</strong>, decided score to complete (target) below. "+
       "Each player has his own score card. <strong>Click a player's card</strong> to open it, mark the current break with "+
       "<strong>+2 to +7 and +10</strong>, then press <strong>Submit</strong> to add that break to his previous total score. "+
       "Whoever reaches the target on Submit is marked <strong>Winner</strong> and stops. "+
-      "The <strong>last player left is the Loser and pays per minute</strong>: minutes \u00d7 "+rs(S.settings.centuryRate)+
-      "/min. Winners pay no Century charge (their own canteen order is billed to them). No frames will be added to any account."
-    : s.type==="normal"
-    ? "Normal Frames rule: play <strong>any number of frames</strong>. At checkout <strong>each player pays for the frames he lost</strong>, "+
+      "The <strong>last player left is the Loser and pays per minute</strong>: minutes × "+rs(S.settings.centuryRate)+
+      "/min. Winners pay no Century charge (their own canteen order is billed to them). No frames will be added to any account.";
+  if(s.type==="normal")
+    return "Normal Frames rule: play <strong>any number of frames</strong>. At checkout <strong>each player pays for the frames he lost</strong>, "+
       "each lost frame at <strong>its own ball rate</strong>. The first frame is "+s.ball+" Ball ("+rs(rate)+"); after every frame a popup asks "+
       "whether the next frame is 6, 10 or 15 Ball. Example: score 4-3 — the 4-frame player pays 3 frames, the 3-frame player pays 4 frames. "+
-      "No winner advance is added."+(s.doubles?" In doubles, <strong>each player pays the full fee for every frame his team lost</strong> (no split).":"")
-    : (function(){ var r=bestOfRates(s.n);
-        return "Best-of per-frame rule: <strong>each frame lost +"+fmtFrames(r.lost)+
-          ", each frame won -"+fmtFrames(r.won)+"</strong>. Net frames = frames lost x"+fmtFrames(r.lost)+
-          " - frames won x"+fmtFrames(r.won)+", and <strong>every frame counts</strong>, even past the winning score. "+
-          (s.n===3?"Example: 0-4 — loser 4 lost x2 = <strong>+8 frames to pay</strong>, winner 4 won x1 = <strong>-4 frames advance</strong>. At 2-1 the winner nets 0 and the loser +3. ":"")+
-          "Positive net = pay, negative net = advance, zero = settled for the match fee. <strong>Won shows only in advance; otherwise Lost.</strong> The first frame is "+s.ball+" Ball ("+rs(rate)+
-          "); after every frame a popup asks whether the next frame is 6, 10 or 15 Ball. If ball types are mixed, net frames are valued at the <strong>average rate</strong> of the frames played."+
-          (s.doubles?" In doubles, <strong>each player gets the full same net calculation</strong> (no split).":
-            S.settings.billingRule==="split"?" Billing rule is set to both half each, so each net is halved.":""); })();
-  var playersHTML;
-  if(s.type==="century"){
-    playersHTML='<label class="f">Century players ('+s.centuryPlayers.length+' selected \u2014 minimum 2, up to 10)</label>'+
-      (s.centuryPlayers.length
-        ?'<div class="bill" style="padding:6px 14px">'+s.centuryPlayers.map(function(pid,i){
-            return '<div class="mini-player"><span class="mn">'+(i+1)+'. '+esc(playerName(pid))+'</span>'+
-              '<button class="btn sm danger" data-action="sm-century-remove" data-id="'+pid+'">Remove</button></div>';
-          }).join("")+'</div>'
-        :'<p class="small muted">No player selected yet. Add players one by one below.</p>')+
-      '<label class="f">Add a player</label>'+
-      playerField("century-add","sm-century-add",s.centuryAdd)+
-      '<div class="btnrow" style="margin-top:10px">'+
-      '<button class="btn primary" data-action="sm-century-add">＋ Add player</button></div>'+
-      '<div class="btnrow"><button class="btn sm" data-action="sm-add-player">＋ Add a new player here</button></div>'+
-      '<label class="f" for="sm-target">Decided score to complete (target)</label>'+
-      '<input type="number" id="sm-target" min="1" inputmode="numeric" value="'+(s.target||100)+'">'+
-      '<div class="chips" style="margin-top:9px">'+[50,100,150].map(function(t){
-        return '<button class="chipbtn'+(Number(s.target)===t?" sel":"")+'" data-action="sm-target-chip" data-v="'+t+'">'+t+'</button>';
-      }).join("")+'</div>'+
-      '<p class="small" style="margin:10px 0 0"><strong>Century rate: '+rs(S.settings.centuryRate)+'/min</strong> '+
-      '<span class="muted">(from Settings) \u00b7 timer starts when the match starts \u00b7 last player pays per minute.</span></p>';
-  }else{
-    playersHTML='<div class="chips" style="margin-top:12px">'+
-    '<button class="chipbtn'+(!s.doubles?" sel":"")+'" data-action="sm-doubles" data-v="0">Singles (1 vs 1)</button>'+
-    '<button class="chipbtn'+(s.doubles?" sel":"")+'" data-action="sm-doubles" data-v="1">Doubles (2 vs 2)</button></div>'+
-    '<label class="f">Player A'+(s.doubles?" (Team A)":"")+'</label>'+playerField("a","sm-a",prev.a)+
-    (s.doubles?'<label class="f">Player A2 (partner)</label>'+playerField("a2","sm-a2",prev.a2):"")+
-    '<label class="f">Player B'+(s.doubles?" (Team B)":"")+'</label>'+playerField("b","sm-b",prev.b)+
-    (s.doubles?'<label class="f">Player B2 (partner)</label>'+playerField("b2","sm-b2",prev.b2):"")+
-    '<div class="btnrow"><button class="btn sm" data-action="sm-add-player">＋ Add a new player here</button></div>';
-  }
-  openSheet(sheetHead("Start match — "+tableName(s.table), offPeakActive()?"Off-peak / student rate is active":"")+
-    playersHTML+
+      "No winner advance is added."+(s.doubles?" In doubles, <strong>each player pays the full fee for every frame his team lost</strong> (no split).":"");
+  if(s.n!==1&&!validBestOf(s.bestOfRaw==null?s.n:s.bestOfRaw))
+    return "<strong>Enter odd number (3, 5, 7, 9...)</strong> in the Best of box. "+
+      "Frame lost and frame won rates will show here.";
+  var r=bestOfRates(s.n);
+  return (s.n===1?"Single Frame":"Best of "+s.n)+" per-frame rule: <strong>each frame lost +"+fmtFrames(r.lost)+
+    ", each frame won -"+fmtFrames(r.won)+"</strong>. Net frames = frames lost x"+fmtFrames(r.lost)+
+    " - frames won x"+fmtFrames(r.won)+", and <strong>every frame counts</strong>, even past the winning score. "+
+    (s.n===3?"Example: 0-4 — loser 4 lost x2 = <strong>+8 frames to pay</strong>, winner 4 won x1 = <strong>-4 frames advance</strong>. At 2-1 the winner nets 0 and the loser +3. ":"")+
+    "Positive net = pay, negative net = advance, zero = settled for the match fee. <strong>Won shows only in advance; otherwise Lost.</strong> The first frame is "+s.ball+" Ball ("+rs(rate)+
+    "); after every frame a popup asks whether the next frame is 6, 10 or 15 Ball. If ball types are mixed, net frames are valued at the <strong>average rate</strong> of the frames played."+
+    (s.doubles?" In doubles, <strong>each player gets the full same net calculation</strong> (no split).":
+      S.settings.billingRule==="split"?" Billing rule is set to both half each, so each net is halved.":"");
+}
+function startSummarySub(s){
+  var rate=frameRateFor(s.table,s.ball,s.doubles);
+  return startTypeLabel(s)+(s.type==="century"
+      ?" · Target "+(s.target||100)+" · "+rs(S.settings.centuryRate)+"/min · last player pays"
+      :" · "+s.ball+" Ball · "+rs(rate)+"/frame")+
+    (s.type!=="century"&&s.extraPlayers.length
+      ?" · "+s.extraPlayers.length+" extra player(s) play only in Century":"");
+}
+/* Typing in the Best of box: select Best-of, update rule + summary live
+   in place (no re-render, so the keyboard and cursor stay). */
+function onBestOfInput(value){
+  var s=startSel; if(!s) return;
+  s.bestOfRaw=value; s.type="bo";
+  var n=validBestOf(value);
+  if(n){ s.bestOf=n; s.n=n; }
+  var errEl=document.getElementById("sm-bestof-err");
+  if(errEl) errEl.textContent=n?"":"Enter odd number (3, 5, 7, 9...)";
+  var smErr=document.getElementById("sm-err");
+  if(smErr&&n) smErr.textContent="";
+  document.querySelectorAll("[data-sm-type-chip]").forEach(function(el){
+    el.classList.toggle("sel",el.getAttribute("data-sm-type-chip")==="bestof");
+  });
+  var ruleEl=document.getElementById("sm-rule");
+  if(ruleEl) ruleEl.innerHTML=startRuleHTML(s);
+  var subEl=document.getElementById("sm-summary-sub");
+  if(subEl) subEl.textContent=startSummarySub(s);
+}
+function renderStartOptions(){
+  var s=startSel;
+  if(s.bestOfRaw==null) s.bestOfRaw=String(s.bestOf||3);
+  var boSel=s.type==="bo"&&s.n!==1;
+  var boErr=boSel&&!validBestOf(s.bestOfRaw)?"Enter odd number (3, 5, 7, 9...)":"";
+  var teamA=s.doubles?[s.a,s.a2]:[s.a], teamB=s.doubles?[s.b,s.b2]:[s.b];
+  var summaryMain=s.type==="century"
+    ? esc(startAllIds(s).map(playerName).join(", "))
+    : esc(teamNames(teamA))+" vs "+esc(teamNames(teamB));
+  openSheet(sheetHead("Match options — "+tableName(s.table),
+      "Step 2 of 2 · Match type and balls"+(offPeakActive()?" · Off-peak / student rate is active":""))+
     '<label class="f">Match type</label><div class="chips">'+
-    '<button class="chipbtn'+(s.type==="normal"?" sel":"")+'" data-action="sm-normal">Normal Frames</button>'+
-    types.map(function(t){return '<button class="chipbtn'+(s.type==="bo"&&s.n===t[0]?" sel":"")+'" data-action="sm-type" data-n="'+t[0]+'">'+t[1]+'</button>';}).join("")+
-    '<button class="chipbtn'+(s.type==="century"?" sel":"")+'" data-action="sm-century">Century / Time</button></div>'+
-    '<p class="small muted" style="margin:8px 0 0">Normal Frames = any number of frames, each player pays frames he lost. Best-of = per-frame net rule (frame lost +L, frame won -W). Century = many players, first to the target are winners, last player pays per minute.</p>'+
-    (s.type!=="century"?'<label class="f">First frame ball</label><div class="chips">'+
-      [15,10,6].map(function(b){return '<button class="chipbtn'+(s.ball===b?" sel":"")+'" data-action="sm-ball" data-b="'+b+'">'+b+' ball · '+rs(frameRateFor(s.table,b,s.doubles))+'</button>';}).join("")+'</div>':"")+
-    '<div class="notice" style="margin-top:16px">'+rule+'</div>'+
+    '<button class="chipbtn'+(s.type==="normal"?" sel":"")+'" data-action="sm-normal" data-sm-type-chip="normal">Normal Frames</button>'+
+    '<button class="chipbtn'+(s.type==="bo"&&s.n===1?" sel":"")+'" data-action="sm-single" data-sm-type-chip="single">Single Frame</button>'+
+    '<span class="bestof-chip'+(boSel?" sel":"")+'" data-sm-type-chip="bestof">'+
+      '<button type="button" class="bestof-label" data-action="sm-bestof">Best of</button>'+
+      '<input type="text" id="sm-bestof" inputmode="numeric" pattern="[0-9]*" autocomplete="off" '+
+        'value="'+esc(s.bestOfRaw)+'" aria-label="Best of how many frames, odd number 3, 5, 7, 9">'+
+    '</span>'+
+    '<button class="chipbtn'+(s.type==="century"?" sel":"")+'" data-action="sm-century" data-sm-type-chip="century">Century / Time</button></div>'+
+    '<div id="sm-bestof-err" class="small" style="color:var(--red);margin-top:7px">'+esc(boErr)+'</div>'+
+    (s.type!=="century"
+      ?'<label class="f">First frame balls</label><div class="ballrow">'+
+        [6,10,15].map(function(b){
+          return '<button class="ballbtn'+(s.ball===b?" sel":"")+'" data-action="sm-ball" data-b="'+b+
+            '" aria-pressed="'+(s.ball===b?"true":"false")+'"><span class="bb-n">'+b+'</span>'+
+            '<span class="bb-l">BALL</span><span class="bb-r">'+rs(frameRateFor(s.table,b,s.doubles))+'/frame</span></button>';
+        }).join("")+'</div>'
+      :'<label class="f" for="sm-target">Decided score to complete (target)</label>'+
+        '<input type="number" id="sm-target" min="1" inputmode="numeric" value="'+(s.target||100)+'">'+
+        '<div class="chips" style="margin-top:9px">'+[50,100,150].map(function(t){
+          return '<button class="chipbtn'+(Number(s.target)===t?" sel":"")+'" data-action="sm-target-chip" data-v="'+t+'">'+t+'</button>';
+        }).join("")+'</div>'+
+        '<p class="small" style="margin:10px 0 0"><strong>Century rate: '+rs(S.settings.centuryRate)+'/min</strong> '+
+        '<span class="muted">(from Settings) · timer starts when the match starts · last player pays per minute.</span></p>')+
+    '<div class="sm-summary"><div class="ss-main">'+summaryMain+'</div>'+
+    '<div class="small muted" id="sm-summary-sub" style="margin-top:3px">'+esc(startSummarySub(s))+'</div></div>'+
+    '<div class="notice" id="sm-rule" style="margin-top:14px">'+startRuleHTML(s)+'</div>'+
     '<div id="sm-err" class="small" style="color:var(--red);margin-top:8px"></div>'+
-    '<div class="btnrow sheet-foot"><button class="btn" data-action="close-sheet">Cancel</button>'+
+    '<div class="btnrow sheet-foot"><button class="btn" data-action="sm-back">← Back</button>'+
     '<button class="btn primary" data-action="sm-start">▶ Start match</button></div>',
-    "start-match:"+s.table,function(){ renderStartForm(true); });
+    "start-match-options:"+s.table,function(){ if(startSel){ startSel.step=2; renderStartForm(true); } });
 }
 function doStartMatch(){
   var s=startSel, a=s.a||"", b=s.b||"";
   var a2=s.doubles?(s.a2||""):"", b2=s.doubles?(s.b2||""):"";
   var err=document.getElementById("sm-err");
   if(s.type==="century"){
-    var cids=(s.centuryPlayers||[]).slice();
-    var target=Math.floor(numVal("sm-target"));
+    var cids=startAllIds(s);
+    var target=Math.floor(document.getElementById("sm-target")?numVal("sm-target"):(s.target||100));
     if(cids.length<2){ err.textContent="Add at least 2 players for Century."; return; }
     if(cids.length>10){ err.textContent="Maximum 10 players in one Century match."; return; }
     if(!(target>=1)){ err.textContent="Enter the decided score to complete (target), for example 100."; return; }
@@ -1936,6 +2080,15 @@ function doStartMatch(){
       ", "+rs(cm.centuryRate)+"/min \u2014 last player pays");
     openMatch(cm.id);
     return;
+  }
+  if(s.type==="bo"&&s.n!==1){
+    var boN=validBestOf(document.getElementById("sm-bestof")
+      ?document.getElementById("sm-bestof").value:s.bestOfRaw);
+    if(!boN){ err.textContent="Enter odd number (3, 5, 7, 9...)";
+      var boErrEl=document.getElementById("sm-bestof-err");
+      if(boErrEl) boErrEl.textContent="Enter odd number (3, 5, 7, 9...)";
+      return; }
+    s.bestOf=boN; s.n=boN;
   }
   var ids=[a,b].concat(s.doubles?[a2,b2]:[]);
   if(ids.some(function(x){return !x;})){ err.textContent="Please select all players."; return; }
@@ -2114,34 +2267,68 @@ function popupHead(title,sub,id){
   return '<div class="row"><div><h2>'+esc(title)+'</h2>'+(sub?'<div class="muted small">'+esc(sub)+'</div>':"")+
     '</div><button class="iconbtn close" data-action="next-keep" data-id="'+id+'" aria-label="Close">\u2715</button></div>';
 }
+/* Best-of editor in the Next frame popup (Best-of matches only):
+   prefilled with the running match number, odd numbers only. A valid
+   odd number updates the match at once (card, winning score, checkout
+   formula); an even/invalid number is rejected and blocks leaving. */
+function bestOfEditHTML(m){
+  if(m.type!=="bo"||m.n===1) return "";
+  var r=bestOfRates(m.n);
+  return '<label class="f" for="nf-bestof">Best of</label>'+
+    '<div class="bestof-edit"><span class="bestof-chip sel">'+
+    '<span class="bestof-label">Best of</span>'+
+    '<input type="text" id="nf-bestof" data-id="'+m.id+'" inputmode="numeric" pattern="[0-9]*" '+
+      'autocomplete="off" value="'+m.n+'" aria-label="Best of how many frames, odd number 3, 5, 7, 9"></span>'+
+    '<span class="small muted" id="nf-bestof-rule">Frame lost +'+fmtFrames(r.lost)+
+      ', frame won -'+fmtFrames(r.won)+' · first to '+Math.ceil(m.n/2)+'</span></div>'+
+    '<div id="nf-bestof-err" class="small" style="color:var(--red);margin-top:7px"></div>';
+}
+function onNextBestOfInput(el){
+  var m=matchById(el.getAttribute("data-id")); if(!m) return;
+  var n=validBestOf(el.value);
+  var errEl=document.getElementById("nf-bestof-err");
+  if(!n){ if(errEl) errEl.textContent="Enter odd number (3, 5, 7, 9...)"; return; }
+  if(errEl) errEl.textContent="";
+  if(m.n!==n){
+    m.n=n; m.custom=null; updateMatchStatus(m); save(); render();
+  }
+  var r=bestOfRates(n), ruleEl=document.getElementById("nf-bestof-rule");
+  if(ruleEl) ruleEl.textContent="Frame lost +"+fmtFrames(r.lost)+", frame won -"+
+    fmtFrames(r.won)+" · first to "+Math.ceil(n/2);
+  var winEl=document.getElementById("nf-win-formula");
+  if(winEl) winEl.innerHTML=winningFormulaHTML(m);
+}
+function winningFormulaHTML(m){
+  var info=matchRateInfo(m);
+  var netA=bestOfNet(m.n,m.scoreA,m.scoreB), netB=bestOfNet(m.n,m.scoreB,m.scoreA);
+  return 'Per-frame at checkout — <strong>'+esc(teamNames(m.teamA))+': '+
+    esc(bestOfCalcText(m.n,m.scoreA,m.scoreB))+'</strong> ('+esc(signedRs(Math.round(netA*info.averageRate)))+
+    ') · <strong>'+esc(teamNames(m.teamB))+': '+esc(bestOfCalcText(m.n,m.scoreB,m.scoreA))+'</strong> ('+
+    esc(signedRs(Math.round(netB*info.averageRate)))+')'+
+    (info.mixed?' at the average rate <strong>'+rs(info.averageRate)+'/frame</strong> (mixed balls: '+esc(info.counts)+')'
+      :' at '+rs(info.averageRate)+'/frame')+
+    '. Every extra frame still counts. You can still add, undo or correct scores until checkout.';
+}
 function nextFramePopup(m,side){
   var winner=side==="A"?teamNames(m.teamA):teamNames(m.teamB);
   openSheet(popupHead("Next frame?",
       winner+" won the frame \u00b7 Score "+teamNames(m.teamA)+" "+m.scoreA+" - "+m.scoreB+" "+teamNames(m.teamB),m.id)+
     '<p class="muted" style="margin:12px 0 0">Choose the ball type for the next frame.</p>'+
-    ballButtonsHTML(m)+
+    ballButtonsHTML(m)+bestOfEditHTML(m)+
     '<div class="btnrow"><button class="btn" data-action="next-keep" data-id="'+m.id+'">Keep '+
       currentBall(m)+' Ball</button>'+
     '<button class="btn gold" data-action="checkout" data-id="'+m.id+'">Finish / Checkout</button></div>',
     "next-frame:"+m.id,function(){ var mm=matchById(m.id); if(mm) nextFramePopup(mm,side); });
 }
 function winningPopup(m){
-  var info=matchRateInfo(m);
-  var netA=bestOfNet(m.n,m.scoreA,m.scoreB), netB=bestOfNet(m.n,m.scoreB,m.scoreA);
   openSheet(popupHead("Winning score reached",
       teamNames(m.winnerSide==="A"?m.teamA:m.teamB)+" leads "+m.scoreA+"-"+m.scoreB+" \u00b7 "+matchLabel(m),m.id)+
-    '<p style="line-height:1.55">Per-frame at checkout — <strong>'+esc(teamNames(m.teamA))+': '+
-    esc(bestOfCalcText(m.n,m.scoreA,m.scoreB))+'</strong> ('+esc(signedRs(Math.round(netA*info.averageRate)))+
-    ') · <strong>'+esc(teamNames(m.teamB))+': '+esc(bestOfCalcText(m.n,m.scoreB,m.scoreA))+'</strong> ('+
-    esc(signedRs(Math.round(netB*info.averageRate)))+')'+
-    (info.mixed?' at the average rate <strong>'+rs(info.averageRate)+'/frame</strong> (mixed balls: '+esc(info.counts)+')'
-      :' at '+rs(info.averageRate)+'/frame')+
-    '. Every extra frame still counts. You can still add, undo or correct scores until checkout.</p>'+
+    '<p style="line-height:1.55" id="nf-win-formula">'+winningFormulaHTML(m)+'</p>'+
     '<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
     '<button class="btn gold" data-action="checkout" data-id="'+m.id+'">Finish / Checkout</button>'+
     '<button class="btn primary" data-action="next-keep" data-id="'+m.id+'">Add more scores</button></div>'+
     '<p class="muted small" style="margin:14px 0 0">Adding more? Choose the next frame ball type:</p>'+
-    ballButtonsHTML(m),
+    ballButtonsHTML(m)+bestOfEditHTML(m),
     "winning:"+m.id,function(){ var mm=matchById(m.id); if(mm) winningPopup(mm); });
 }
 function setNextBall(id,ball){
@@ -2939,7 +3126,8 @@ function breakdownHTML(m,c,paidMap,method){
     both:!!(m.custom&&m.custom.both),minutes:c.minutes,showPaid:true,method:method,
     loserId:isMultiCentury(m)?m.loserId:null,centuryRate:m.centuryRate};
   var html=rows.map(function(r){
-    return '<div class="player-bill">'+linesHTML(simplePlayerLines(r,ctx))+'</div>';
+    return '<div class="player-bill">'+linesHTML(simplePlayerLines(r,ctx))+
+      slipShareButtonsHTML("co-slip",m.id,r.playerId)+'</div>';
   }).join("");
   if(isMultiCentury(m)){
     var winNames=centuryWinners(m).map(function(cp){
@@ -2957,6 +3145,78 @@ function breakdownTextLines(rows,paidApplied,remaining,ctx,method){
   /* Paid now + Remaining are inside each player's card — no aggregate repeat. */
   involved.forEach(function(r){ lines=lines.concat(linesText(simplePlayerLines(r,ctx))); });
   return lines;
+}
+
+/* Separate slip sharing for each player: WhatsApp / Copy / Print on
+   every player card at checkout and on the saved bill. Each slip has
+   only that player's calculation, canteen, previous pending, total,
+   paid and remaining. The combined bill slip stays as before. */
+function slipShareButtonsHTML(prefix,id,pid){
+  return '<div class="slip-share">'+
+    '<button class="btn sm primary" data-action="'+prefix+'-wa" data-id="'+id+'" data-player="'+pid+'">WhatsApp</button>'+
+    '<button class="btn sm" data-action="'+prefix+'-copy" data-id="'+id+'" data-player="'+pid+'">📋 Copy slip</button>'+
+    '<button class="btn sm gold" data-action="'+prefix+'-print" data-id="'+id+'" data-player="'+pid+'">🖨 Print 80mm</button></div>';
+}
+function buildPlayerSlip(headText,headHTML,r,ctx){
+  var lines=simplePlayerLines(r,ctx);
+  return {name:r.name,player:playerById(r.playerId),
+    text:headText.concat(["------------------------------"],
+      linesText(lines),["Thank you!"]).join("\n"),
+    html:'<div class="receipt">'+headHTML+'<div class="dash"></div>'+
+      linesReceipt(lines)+'<div class="dash"></div><div class="c">Thank you!</div></div>'};
+}
+function slipHead(ts,table,label,score,minutes,playerNameText){
+  var sub=tableName(table)+" \u00b7 "+label+(score?" \u00b7 Score "+score:"")+
+    (minutes?" \u00b7 "+minutes+" min":"");
+  return {text:[clubDisplayName(),fmtDT(ts),sub,"Player: "+playerNameText],
+    html:'<div class="c b" style="font-size:16px">'+esc(clubDisplayName())+'</div>'+
+      '<div class="c">'+esc(fmtDT(ts))+'</div><div class="dash"></div>'+
+      '<div class="b">'+esc(tableName(table))+'</div><div>'+esc(label)+
+      (score?" \u00b7 Score "+esc(score):"")+(minutes?" \u00b7 "+minutes+" min":"")+'</div>'+
+      '<div class="b">Player: '+esc(playerNameText)+'</div>'};
+}
+/* Live checkout slip: uses the discount / paid inputs as they are now. */
+function checkoutPlayerSlip(matchId,pid){
+  var x=currentCheckout(matchId); if(!x.m) return null;
+  var m=x.m, rows=checkoutBreakdown(m,x.c);
+  var alloc=allocatePaidPerPlayer(rows,readPaidInputs().map).alloc;
+  rows.forEach(function(r){ r.paidAlloc=alloc[r.playerId]||0; });
+  var r=rows.filter(function(y){return y.playerId===pid;})[0];
+  if(!r) return null;
+  var method=document.getElementById("co-method")?val("co-method"):"Cash";
+  var ctx={century:m.type==="century",normal:m.type==="normal",
+    both:!!(m.custom&&m.custom.both),minutes:x.c.minutes,showPaid:true,method:method,
+    loserId:isMultiCentury(m)?m.loserId:null,centuryRate:m.centuryRate};
+  var head=slipHead(Date.now(),m.table,matchLabel(m),
+    isFrameMatch(m)?m.scoreA+"-"+m.scoreB:null,x.c.minutes||null,r.name);
+  return buildPlayerSlip(head.text,head.html,r,ctx);
+}
+/* Saved-bill slip: only this player's saved breakdown row. */
+function playerBillSlip(b,pid){
+  if(!b||!b.breakdown) return null;
+  var r=b.breakdown.filter(function(y){return y.playerId===pid;})[0];
+  if(!r) return null;
+  var ctx={century:!!b.minutes&&!b.score,normal:b.matchType==="normal"||b.matchLabel==="Normal Frames",
+    both:!b.winnerNames&&!b.minutes&&b.matchLabel!=="Normal Frames",minutes:b.minutes,
+    showPaid:true,method:b.method,loserId:b.centuryLoserId||null,centuryRate:b.centuryRate};
+  var head=slipHead(b.ts,b.table,b.matchLabel,b.score,b.minutes,r.name);
+  return buildPlayerSlip(head.text,head.html,r,ctx);
+}
+function sharePlayerSlip(kind,slip){
+  if(!slip) return;
+  if(kind==="wa"){
+    /* Player's own number if saved, else WhatsApp share picker. */
+    window.open(waLink(slip.player?slip.player.phone||"":"",slip.text),"_blank","noopener");
+  }else if(kind==="copy"){
+    document.getElementById("print-area").innerHTML=slip.html;
+    if(navigator.clipboard&&navigator.clipboard.writeText)
+      navigator.clipboard.writeText(slip.text).then(function(){
+        toast(slip.name+" slip copied — paste it anywhere"); },
+        function(){ toast("Copy failed; please take a screenshot of the slip"); });
+    else toast("Copy is not available on this device; please take a screenshot of the slip");
+  }else if(kind==="print"){
+    printTextReceipt(slip.text,slip.html);
+  }
 }
 
 /* One Paid-now input per player who has to pay, so each player's
@@ -3339,6 +3599,10 @@ function showBill(billId){
   openSheet(sheetHead("Bill — "+tableName(b.table), fmtDT(b.ts))+
     '<div class="bill" style="margin-top:14px;white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:14px">'+
     esc(billText(b))+'</div>'+
+    (b.breakdown?b.breakdown.filter(rowInvolved).map(function(r){
+      return '<div class="bill" style="margin-top:12px"><strong>'+esc(r.name)+
+        ' — separate slip</strong>'+slipShareButtonsHTML("bill-slip",b.id,r.playerId)+'</div>';
+    }).join(""):"")+
     '<div class="btnrow">'+
     (b.payerPhone?'<a class="btn primary" target="_blank" rel="noopener" href="'+waLink(b.payerPhone,billText(b))+'">Send bill on WhatsApp</a>':"")+
     '<button class="btn gold" data-action="print-bill" data-id="'+b.id+'">🖨 Print slip (80mm)</button>'+
@@ -3948,7 +4212,7 @@ function viewSettings(){
     '<div class="rdesc">Each player pays for the frames he lost, each lost frame at its own ball rate.</div></div>'+
     '<div class="rule"><div class="rname">Next frame</div>'+
     '<div class="rdesc">After each frame, choose 6, 10 or 15 Ball for the next frame. Mixed Best-of frames use the average rate.</div></div>'+
-    [1,3,5,7,9,11].map(function(n){
+    [1,3,5,7,9,11,13].map(function(n){
       var r=bestOfRates(n);
       var desc="Net frames = frames lost x"+r.lost+" - frames won x"+r.won+
         ". Every frame counts, even past the winning score."+
@@ -3956,6 +4220,9 @@ function viewSettings(){
       return '<div class="rule"><div class="rname">'+(n===1?"Single Frame":"Best of "+n)+
         ' \u2014 Frame lost +'+r.lost+', frame won -'+r.won+
         '</div><div class="rdesc">'+desc+'</div></div>';}).join("")+
+    '<div class="rule"><div class="rname">Best of (any odd number)</div>'+
+    '<div class="rdesc">Type any odd number 3 or above in the Best of box (3, 5, 7, 9, 11, 13...). '+
+    'Frame lost +(n+1)/2, frame won -(n-1)/2. Even numbers are not accepted.</div></div>'+
     '<div class="rule"><div class="rname">Century</div>'+
     '<div class="rdesc">Last player pays per minute.</div></div>'+
     '<div class="rule"><div class="rname">Doubles / Team</div>'+
@@ -4110,6 +4377,16 @@ document.addEventListener("click",function(ev){
   }
   if(!el) return;
   var a=el.getAttribute("data-action"), id=el.getAttribute("data-id");
+  /* Next frame popup: an even/invalid Best of number blocks leaving
+     (ball choice, Keep, Checkout) until an odd number is entered. */
+  if(a==="next-ball"||a==="next-keep"||a==="checkout"){
+    var nfBo=document.getElementById("nf-bestof");
+    if(nfBo&&!validBestOf(nfBo.value)){
+      var nfErr=document.getElementById("nf-bestof-err");
+      if(nfErr) nfErr.textContent="Enter odd number (3, 5, 7, 9...)";
+      nfBo.focus(); return;
+    }
+  }
   if(a==="overlay"){ if(ev.target===el){
     var topKey=navTop().sheetKey||"";
     if(topKey.indexOf("century-foul:")===0) centuryFoulCancel(); /* outside foul popup: back to mark break */
@@ -4149,22 +4426,29 @@ document.addEventListener("click",function(ev){
   else if(a==="save-payment") savePayment(id);
   else if(a==="sm-doubles"){ startSel.doubles=el.getAttribute("data-v")==="1";
     if(!startSel.doubles){ startSel.a2=""; startSel.b2=""; } renderStartForm(true); }
-  else if(a==="sm-type"){ startSel.type="bo"; startSel.n=Number(el.getAttribute("data-n")); renderStartForm(true); }
+  else if(a==="sm-single"){ startSel.type="bo"; startSel.n=1; renderStartForm(true); }
+  else if(a==="sm-bestof"){ startSel.type="bo";
+    startSel.n=validBestOf(startSel.bestOfRaw)||startSel.bestOf||3;
+    renderStartForm(true);
+    setTimeout(function(){ var bi=document.getElementById("sm-bestof");
+      if(bi){ bi.focus(); try{ bi.select(); }catch(e){} } },60); }
   else if(a==="sm-normal"){ startSel.type="normal"; renderStartForm(true); }
   else if(a==="sm-century"){ startSel.type="century"; renderStartForm(true); }
   else if(a==="sm-ball"){ startSel.ball=Number(el.getAttribute("data-b")); renderStartForm(true); }
+  else if(a==="sm-next") goStartOptions();
+  else if(a==="sm-back") backToStartPlayers();
   else if(a==="sm-century-add"){
     var addId=startSel.centuryAdd||"";
     if(!addId){ toast("Select a player first"); return; }
-    if(startSel.centuryPlayers.indexOf(addId)>=0){ toast(playerName(addId)+" is already added"); return; }
-    if(startSel.centuryPlayers.length>=10){ toast("Maximum 10 players in one Century match"); return; }
-    startSel.centuryPlayers.push(addId);
+    if(startAllIds(startSel).indexOf(addId)>=0){ toast(playerName(addId)+" is already selected"); return; }
+    if(startAllIds(startSel).length>=10){ toast("Maximum 10 players in one Century match"); return; }
+    startSel.extraPlayers.push(addId);
     startSel.centuryAdd="";
     var caEl=document.getElementById("sm-century-add"); if(caEl) caEl.value="";
     renderStartForm(true);
   }
   else if(a==="sm-century-remove"){
-    startSel.centuryPlayers=startSel.centuryPlayers.filter(function(pid){return pid!==id;});
+    startSel.extraPlayers=startSel.extraPlayers.filter(function(pid){return pid!==id;});
     renderStartForm(true);
   }
   else if(a==="sm-target-chip"){ startSel.target=Number(el.getAttribute("data-v"))||100;
@@ -4172,8 +4456,14 @@ document.addEventListener("click",function(ev){
     renderStartForm(true); }
   else if(a==="sm-add-player"){
     window._afterAddPlayer=function(np){
-      if(startSel&&startSel.type==="century"&&np&&startSel.centuryPlayers.indexOf(np.id)<0
-        &&startSel.centuryPlayers.length<10) startSel.centuryPlayers.push(np.id);
+      if(startSel&&np){
+        startSel.step=1;
+        var slots=startSel.doubles?["a","a2","b","b2"]:["a","b"], filled=false;
+        for(var i=0;i<slots.length;i++)
+          if(!startSel[slots[i]]){ startSel[slots[i]]=np.id; filled=true; break; }
+        if(!filled&&startAllIds(startSel).indexOf(np.id)<0
+          &&startAllIds(startSel).length<10) startSel.extraPlayers.push(np.id);
+      }
       renderStartForm(true);
     };
     playerForm(null);
@@ -4328,6 +4618,13 @@ document.addEventListener("click",function(ev){
     var pb=S.bills.filter(function(x){return x.id===id;})[0];
     if(pb) printTextReceipt(billText(pb),receiptHTML(pb));
   }
+  else if(a==="co-slip-wa"||a==="co-slip-copy"||a==="co-slip-print"){
+    sharePlayerSlip(a.slice(8),checkoutPlayerSlip(id,el.getAttribute("data-player")));
+  }
+  else if(a==="bill-slip-wa"||a==="bill-slip-copy"||a==="bill-slip-print"){
+    var sb=S.bills.filter(function(x){return x.id===id;})[0];
+    sharePlayerSlip(a.slice(10),playerBillSlip(sb,el.getAttribute("data-player")));
+  }
   else if(a==="settle-player") settlementForm(id);
   else if(a==="set-save") saveSettlement(id);
   else if(a==="set-paid-full"){
@@ -4440,7 +4737,14 @@ document.addEventListener("click",function(ev){
       }, true);
   }
 });
+document.addEventListener("focusin",function(ev){
+  /* Focusing the Best of box selects the Best-of type. */
+  if(ev.target.id==="sm-bestof"&&startSel&&!(startSel.type==="bo"&&startSel.n!==1))
+    onBestOfInput(ev.target.value);
+});
 document.addEventListener("input",function(ev){
+  if(ev.target.id==="sm-bestof") onBestOfInput(ev.target.value);
+  if(ev.target.id==="nf-bestof") onNextBestOfInput(ev.target);
   if(ev.target.id==="picker-search"){
     pickerQuery=ev.target.value;
     var list=document.getElementById("picker-list");
