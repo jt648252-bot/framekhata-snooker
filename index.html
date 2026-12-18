@@ -457,9 +457,16 @@ table.led.account-history th.num,table.led.account-history td.num{
 .player-field .pf-name{display:block;font-size:16.5px;font-weight:800;overflow-wrap:anywhere;line-height:1.3}
 .player-field .pf-name.placeholder{color:var(--muted);font-weight:700}
 .player-field .pf-sub{display:block;margin-top:2px;font-size:13px;color:var(--muted);line-height:1.4}
-.player-field .pf-chev{flex:none;font-size:15px;color:var(--muted)}
-.picker-search{margin-top:14px;margin-bottom:12px}
-.picker-list{max-height:min(52dvh,480px);overflow-y:auto;-webkit-overflow-scrolling:touch;
+.player-field .pf-chev{flex:none;font-size:15px;color:var(--muted);
+  transition:transform .18s var(--ease)}
+.player-field.open{border-color:var(--felt);box-shadow:0 0 0 4px rgba(62,207,130,.24)}
+.player-field.open .pf-chev{transform:rotate(180deg)}
+/* Inline dropdown: search + list expand under the field, inside the
+   same Start match sheet — never a separate popup layer. */
+.picker-inline{margin-top:10px;padding:12px;border:1.5px solid rgba(94,227,154,.45);
+  border-radius:18px;background:rgba(255,255,255,.04);animation:fk-pop .2s var(--ease)}
+.picker-search{margin-top:0;margin-bottom:10px}
+.picker-list{max-height:min(46dvh,420px);overflow-y:auto;-webkit-overflow-scrolling:touch;
   overscroll-behavior:contain;padding:2px}
 .picker-row{display:flex;align-items:center;gap:13px;width:100%;text-align:left;
   min-height:68px;padding:12px 14px;margin-top:9px;border:1.5px solid rgba(255,255,255,.16);
@@ -480,6 +487,8 @@ table.led.account-history th.num,table.led.account-history td.num{
 .picker-empty .ic{font-size:38px;display:block;margin-bottom:8px}
 html[data-theme="light"] .player-field{border-color:rgba(10,60,35,.30);background:#ffffff}
 html[data-theme="light"] .player-field .pf-search-ic{border-color:rgba(10,60,35,.35)}
+html[data-theme="light"] .picker-inline{border-color:rgba(10,122,66,.5);
+  background:rgba(10,122,66,.06)}
 html[data-theme="light"] .picker-row{border-color:rgba(10,60,35,.2)}
 html[data-theme="light"] .picker-row.sel{border-color:rgba(10,122,66,.6);background:var(--green-bg)}
 .qtybtn{min-width:46px;min-height:46px;border-radius:15px;border:1.5px solid rgba(255,255,255,.18);
@@ -988,6 +997,9 @@ function goBackInternal(){
 }
 /* Android shell: true = handled here, false = on Tables home, may exit. */
 window.__fkBack=function(){
+  /* Inline player list open: back collapses the list first,
+     the Start match sheet stays open. */
+  if(typeof pickerSlot!=="undefined"&&pickerSlot){ closePlayerPicker(); return true; }
   if(navStack.length>1) return goBackInternal();
   if(document.querySelector(".overlay")){ closeSheet(); return true; }
   if(ui.screen!=="tables"||ui.playerId){
@@ -1000,7 +1012,12 @@ window.addEventListener("popstate",function(ev){
   if(histTrap){
     /* Browser back popped our trap entry: run one internal back step. */
     histTrap=false;
-    if(navDepth()>0){
+    if(typeof pickerSlot!=="undefined"&&pickerSlot){
+      /* Back with the inline player list open: collapse the list only,
+         keep the Start match sheet, re-arm the trap for the next back. */
+      closePlayerPicker();
+      if(navDepth()>0) histPushTrap();
+    }else if(navDepth()>0){
       goBackInternal();
       if(navDepth()>0) histPushTrap(); /* re-arm trap; clears forward */
       /* Back at Tables home: leave the trap popped so the next browser
@@ -1578,6 +1595,7 @@ function openSheet(html,key,reopen,opts){
    back button instead steps back one level via __fkBack above. */
 function closeSheet(){
   centuryBreak=null; /* closing discards any unsubmitted Century break */
+  if(typeof pickerSlot!=="undefined"){ pickerSlot=null; pickerQuery=""; }
   document.getElementById("modal-root").innerHTML="";
   if(navApplying) return;
   var hadSheet=false;
@@ -1673,24 +1691,32 @@ function startMatchForm(table){
   }
   startSel={table:table,type:"bo",n:3,ball:15,doubles:false,centuryPlayers:[],target:100,
     a:"",b:"",a2:"",b2:"",centuryAdd:""};
+  pickerSlot=null; pickerQuery="";
   renderStartForm();
 }
-/* Searchable player picker: the field is a button + hidden input (same
-   ids/values as the old <select>, so match starting is unchanged). Tap
-   opens a bottom sheet with a search box and a scrollable player list;
-   it sits on the normal back stack, so back closes only the picker and
-   returns to Start match exactly as it was. */
+/* Searchable player picker, INLINE: the field is a button + hidden input
+   (same ids/values as the old <select>, so match starting is unchanged).
+   Tapping the field expands a search box + scrollable player list
+   directly under that field, inside the same Start match sheet — no
+   separate popup. Only one list is open at a time; tapping the field
+   again, tapping outside, picking a player, or the back button
+   collapses it (back collapses the list first, then the sheet). */
 function playerBalanceInfo(pid){
   var b=balance(pid);
   if(b.frames>0) return {text:fmtFrames(b.frames)+" frames pending", cls:"b-owe"};
   if(b.frames<0) return {text:fmtFrames(Math.abs(b.frames))+" advance", cls:"b-adv"};
   return {text:"Account clear", cls:"b-clear"};
 }
+var pickerSlot=null; /* slot whose inline list is open, or null */
+var pickerQuery="";
 function playerField(slot, inputId, selectedId){
   var p=selectedId?playerById(selectedId):null;
   var info=p?playerBalanceInfo(p.id):null;
-  return '<button type="button" class="player-field" data-action="open-player-picker" data-slot="'+slot+
-    '" aria-haspopup="dialog" aria-label="'+(p?esc(p.name)+" selected. Tap to change player":"Select player")+'">'+
+  var open=pickerSlot===slot;
+  return '<div class="player-picker-wrap" data-slot="'+slot+'">'+
+    '<button type="button" class="player-field'+(open?" open":"")+'" data-action="open-player-picker" data-slot="'+slot+
+    '" aria-haspopup="listbox" aria-expanded="'+(open?"true":"false")+'" aria-label="'+
+    (p?esc(p.name)+" selected. Tap to change player":"Select player")+'">'+
     (p?'<span class="avatar pf-avatar" aria-hidden="true">'+esc(p.name.charAt(0).toUpperCase())+'</span>'
       :'<span class="pf-search-ic" aria-hidden="true">🔍</span>')+
     '<span class="pf-main">'+
@@ -1698,9 +1724,20 @@ function playerField(slot, inputId, selectedId){
         :'<span class="pf-name placeholder">— Select player —</span>'+
          '<span class="pf-sub">Tap to search players</span>')+
     '</span><span class="pf-chev" aria-hidden="true">▾</span></button>'+
-    '<input type="hidden" id="'+inputId+'" value="'+esc(p?p.id:"")+'">';
+    '<input type="hidden" id="'+inputId+'" value="'+esc(p?p.id:"")+'">'+
+    (open?pickerInlineHTML(slot):"")+
+    '</div>';
 }
-var pickerSlot=null;
+function pickerInlineHTML(slot){
+  return '<div class="picker-inline">'+
+    '<div class="muted small" style="margin-bottom:9px">'+esc(pickerSlotLabel(slot))+
+    ' · '+S.players.length+' players</div>'+
+    '<div class="searchbar picker-search"><span aria-hidden="true">🔍</span>'+
+    '<input type="text" id="picker-search" placeholder="Search player..." autocomplete="off" '+
+    'value="'+esc(pickerQuery)+'" aria-label="Search player"></div>'+
+    '<div class="picker-list" id="picker-list" role="listbox" aria-label="Players">'+
+    pickerListHTML(pickerQuery)+'</div></div>';
+}
 function pickerSlotLabel(slot){
   return {a:"Player A",b:"Player B",a2:"Player A2 (partner)",b2:"Player B2 (partner)",
     "century-add":"Add a player"}[slot]||"Select player";
@@ -1746,29 +1783,39 @@ function pickerListHTML(query){
   }).join("");
   return html;
 }
+/* Re-render the Start match sheet in place (same sheet, no new layer),
+   keeping its scroll position so the form does not jump. */
+function rerenderStartFormKeepScroll(){
+  var sheet=document.querySelector(".sheet");
+  var st=sheet?sheet.scrollTop:0;
+  renderStartForm(true);
+  sheet=document.querySelector(".sheet");
+  if(sheet) sheet.scrollTop=st;
+}
+/* Scroll the sheet so the expanded inline list is visible. */
+function scrollPickerIntoView(){
+  var sheet=document.querySelector(".sheet");
+  var wrap=document.querySelector('.player-picker-wrap[data-slot="'+pickerSlot+'"]');
+  if(!sheet||!wrap) return;
+  var sr=sheet.getBoundingClientRect(), wr=wrap.getBoundingClientRect();
+  if(wr.top<sr.top+8||wr.bottom>sr.bottom-8)
+    sheet.scrollTop+=wr.top-sr.top-12;
+}
 function openPlayerPicker(slot){
   if(!startSel) return;
-  pickerSlot=slot;
-  openSheet(
-    '<div class="row sheet-head"><div><h2>Select player</h2>'+
-    '<div class="muted small">'+esc(pickerSlotLabel(slot))+' · '+S.players.length+' players</div></div>'+
-    '<button class="iconbtn close" data-action="picker-close" aria-label="Close">✕</button></div>'+
-    '<div class="searchbar picker-search"><span aria-hidden="true">🔍</span>'+
-    '<input type="text" id="picker-search" placeholder="Search player..." autocomplete="off" '+
-    'aria-label="Search player"></div>'+
-    '<div class="picker-list" id="picker-list" role="listbox" aria-label="Players">'+
-    pickerListHTML("")+'</div>',
-    "player-picker:"+slot,function(){ openPlayerPicker(slot); });
+  if(pickerSlot===slot){ closePlayerPicker(); return; } /* tap again: collapse */
+  pickerSlot=slot; pickerQuery=""; /* opening one closes any other */
+  rerenderStartFormKeepScroll();
   setTimeout(function(){
     var el=document.getElementById("picker-search");
-    if(el) el.focus();
+    if(el){ try{ el.focus({preventScroll:true}); }catch(e){ el.focus(); } }
+    scrollPickerIntoView();
   },60);
 }
 function closePlayerPicker(){
-  pickerSlot=null;
-  /* Step back one level: Start match reopens exactly as it was. */
-  if(navTop().sheetKey&&navTop().sheetKey.indexOf("player-picker:")===0) goBackInternal();
-  else renderStartForm(true);
+  if(!pickerSlot) return;
+  pickerSlot=null; pickerQuery="";
+  if(startSel&&document.querySelector(".sheet")) rerenderStartFormKeepScroll();
 }
 function pickPlayer(pid){
   var slot=pickerSlot;
@@ -1778,7 +1825,7 @@ function pickPlayer(pid){
   }
   if(slot==="century-add") startSel.centuryAdd=pid||"";
   else startSel[slot]=pid||"";
-  closePlayerPicker();
+  closePlayerPicker(); /* select + collapse inline, same sheet */
 }
 function renderStartForm(keep){
   var s=startSel;
@@ -1827,9 +1874,9 @@ function renderStartForm(keep){
           }).join("")+'</div>'
         :'<p class="small muted">No player selected yet. Add players one by one below.</p>')+
       '<label class="f">Add a player</label>'+
-      '<div class="row" style="flex-wrap:nowrap"><div style="flex:1;min-width:0">'+
-        playerField("century-add","sm-century-add",s.centuryAdd)+'</div>'+
-      '<button class="btn primary" data-action="sm-century-add" style="flex:none;min-height:60px">＋ Add</button></div>'+
+      playerField("century-add","sm-century-add",s.centuryAdd)+
+      '<div class="btnrow" style="margin-top:10px">'+
+      '<button class="btn primary" data-action="sm-century-add">＋ Add player</button></div>'+
       '<div class="btnrow"><button class="btn sm" data-action="sm-add-player">＋ Add a new player here</button></div>'+
       '<label class="f" for="sm-target">Decided score to complete (target)</label>'+
       '<input type="number" id="sm-target" min="1" inputmode="numeric" value="'+(s.target||100)+'">'+
@@ -4046,12 +4093,26 @@ function importBackup(file){
 /* ---------- events ---------- */
 document.addEventListener("click",function(ev){
   var el=ev.target.closest("[data-action]");
+  /* Inline player list open + tap outside it: collapse the list.
+     Tapping another player field switches to that field instead;
+     tapping another control collapses and that control still works;
+     tapping empty space or the backdrop only collapses the list. */
+  if(pickerSlot){
+    var wrap=ev.target.closest(".player-picker-wrap");
+    var inOpen=wrap&&wrap.getAttribute("data-slot")===pickerSlot;
+    if(!inOpen){
+      var act=el?el.getAttribute("data-action"):null;
+      if(act==="open-player-picker"){ /* switch fields below */ }
+      else if(act==="overlay"&&ev.target===el){ closePlayerPicker(); return; }
+      else if(!el){ closePlayerPicker(); return; }
+      else { pickerSlot=null; pickerQuery=""; }
+    }
+  }
   if(!el) return;
   var a=el.getAttribute("data-action"), id=el.getAttribute("data-id");
   if(a==="overlay"){ if(ev.target===el){
     var topKey=navTop().sheetKey||"";
     if(topKey.indexOf("century-foul:")===0) centuryFoulCancel(); /* outside foul popup: back to mark break */
-    else if(topKey.indexOf("player-picker:")===0) closePlayerPicker(); /* outside picker: back to Start match */
     else if(centuryBreak) centuryBreakCancel();
     else closeSheet(); } return; }
   if(a==="nav"){ var scr=el.getAttribute("data-screen");
@@ -4119,7 +4180,6 @@ document.addEventListener("click",function(ev){
   }
   else if(a==="open-player-picker") openPlayerPicker(el.getAttribute("data-slot"));
   else if(a==="picker-pick") pickPlayer(id||"");
-  else if(a==="picker-close") closePlayerPicker();
   else if(a==="sm-start") doStartMatch();
   else if(a==="frame-won") frameWon(id,el.getAttribute("data-side"));
   else if(a==="century-open") openCenturyBreak(id,el.getAttribute("data-player"));
@@ -4382,6 +4442,7 @@ document.addEventListener("click",function(ev){
 });
 document.addEventListener("input",function(ev){
   if(ev.target.id==="picker-search"){
+    pickerQuery=ev.target.value;
     var list=document.getElementById("picker-list");
     if(list) list.innerHTML=pickerListHTML(ev.target.value);
   }
