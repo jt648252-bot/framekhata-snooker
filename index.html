@@ -1946,14 +1946,23 @@ function renderStartForm(keep){
     "start-match:"+s.table,function(){ if(startSel){ startSel.step=1; renderStartForm(true); } });
 }
 /* Best of is one option with an odd-number text box (3, 5, 7, 9, 11,
-   13...). Single Frame stays its own option (stored as bo n=1). */
+   13...). Single Frame stays its own option (stored as bo n=1).
+   Start match only: a BLANK Best of box counts as Normal Frames.
+   Even numbers, 1 and other invalid entries are still rejected. */
 function validBestOf(v){
   var n=Number(String(v==null?"":v).trim());
   return (Number.isInteger(n)&&n>=3&&n%2===1)?n:0;
 }
+function bestOfBlank(v){ return String(v==null?"":v).trim()===""; }
+/* True when Best of is the chosen type but its box is blank, so the
+   match counts as Normal Frames (explicit Single/Century/Normal
+   choices are not overridden by a blank box). */
+function startBlankBestOf(s){
+  return s.type==="bo"&&s.n!==1&&s.bestOfRaw!=null&&bestOfBlank(s.bestOfRaw);
+}
 function startTypeLabel(s){
   if(s.type==="century") return "Century / Time";
-  if(s.type==="normal") return "Normal Frames";
+  if(s.type==="normal"||startBlankBestOf(s)) return "Normal Frames";
   if(s.n===1) return "Single Frame";
   return validBestOf(s.bestOfRaw==null?s.n:s.bestOfRaw)?"Best of "+s.n:"Best of —";
 }
@@ -1966,13 +1975,14 @@ function startRuleHTML(s){
       "Whoever reaches the target on Submit is marked <strong>Winner</strong> and stops. "+
       "The <strong>last player left is the Loser and pays per minute</strong>: minutes × "+rs(S.settings.centuryRate)+
       "/min. Winners pay no Century charge (their own canteen order is billed to them). No frames will be added to any account.";
-  if(s.type==="normal")
+  if(s.type==="normal"||startBlankBestOf(s))
     return "Normal Frames rule: play <strong>any number of frames</strong>. At checkout <strong>each player pays for the frames he lost</strong>, "+
       "each lost frame at <strong>its own ball rate</strong>. The first frame is "+s.ball+" Ball ("+rs(rate)+"); after every frame a popup asks "+
       "whether the next frame is 6, 10 or 15 Ball. Example: score 4-3 — the 4-frame player pays 3 frames, the 3-frame player pays 4 frames. "+
       "No winner advance is added."+(s.doubles?" In doubles, <strong>each player pays the full fee for every frame his team lost</strong> (no split).":"");
   if(s.n!==1&&!validBestOf(s.bestOfRaw==null?s.n:s.bestOfRaw))
-    return "<strong>Enter odd number (3, 5, 7, 9...)</strong> in the Best of box. "+
+    return "<strong>Enter odd number (3, 5, 7, 9...)</strong> in the Best of box, "+
+      "or <strong>leave it blank for Normal Frames</strong>. "+
       "Frame lost and frame won rates will show here.";
   var r=bestOfRates(s.n);
   return (s.n===1?"Single Frame":"Best of "+s.n)+" per-frame rule: <strong>each frame lost +"+fmtFrames(r.lost)+
@@ -1992,19 +2002,35 @@ function startSummarySub(s){
     (s.type!=="century"&&s.extraPlayers.length
       ?" · "+s.extraPlayers.length+" extra player(s) play only in Century":"");
 }
-/* Typing in the Best of box: select Best-of, update rule + summary live
-   in place (no re-render, so the keyboard and cursor stay). */
+/* Typing in the Best of box: an odd number selects Best-of, a blank
+   box selects Normal Frames, anything else (even, 1, invalid) stays
+   Best-of with an error and Start blocked. Rule + summary update live
+   in place (no re-render, so the keyboard and cursor stay), except
+   leaving Century, where the ball options must replace the target. */
 function onBestOfInput(value){
   var s=startSel; if(!s) return;
-  s.bestOfRaw=value; s.type="bo";
+  var wasCentury=s.type==="century";
+  var blank=bestOfBlank(value);
+  s.bestOfRaw=value;
+  s.type=blank?"normal":"bo";
   var n=validBestOf(value);
   if(n){ s.bestOf=n; s.n=n; }
+  if(wasCentury){
+    renderStartForm(true);
+    var bi=document.getElementById("sm-bestof");
+    if(bi){ bi.focus(); try{ bi.setSelectionRange(bi.value.length,bi.value.length); }catch(e){} }
+    return;
+  }
   var errEl=document.getElementById("sm-bestof-err");
-  if(errEl) errEl.textContent=n?"":"Enter odd number (3, 5, 7, 9...)";
+  if(errEl) errEl.textContent=(blank||n)?"":"Enter odd number (3, 5, 7, 9...)";
+  var hintEl=document.getElementById("sm-bestof-hint");
+  if(hintEl) hintEl.textContent=blank
+    ?"Best of is blank — this match will count as Normal Frames."
+    :"Leave Best of blank = Normal Frames.";
   var smErr=document.getElementById("sm-err");
-  if(smErr&&n) smErr.textContent="";
+  if(smErr&&(blank||n)) smErr.textContent="";
   document.querySelectorAll("[data-sm-type-chip]").forEach(function(el){
-    el.classList.toggle("sel",el.getAttribute("data-sm-type-chip")==="bestof");
+    el.classList.toggle("sel",el.getAttribute("data-sm-type-chip")===(blank?"normal":"bestof"));
   });
   var ruleEl=document.getElementById("sm-rule");
   if(ruleEl) ruleEl.innerHTML=startRuleHTML(s);
@@ -2014,8 +2040,12 @@ function onBestOfInput(value){
 function renderStartOptions(){
   var s=startSel;
   if(s.bestOfRaw==null) s.bestOfRaw=String(s.bestOf||3);
+  if(startBlankBestOf(s)) s.type="normal"; /* blank Best of = Normal Frames */
   var boSel=s.type==="bo"&&s.n!==1;
   var boErr=boSel&&!validBestOf(s.bestOfRaw)?"Enter odd number (3, 5, 7, 9...)":"";
+  var boHint=(s.type==="normal"&&bestOfBlank(s.bestOfRaw))
+    ?"Best of is blank — this match will count as Normal Frames."
+    :"Leave Best of blank = Normal Frames.";
   var teamA=s.doubles?[s.a,s.a2]:[s.a], teamB=s.doubles?[s.b,s.b2]:[s.b];
   var summaryMain=s.type==="century"
     ? esc(startAllIds(s).map(playerName).join(", "))
@@ -2028,10 +2058,11 @@ function renderStartOptions(){
     '<span class="bestof-chip'+(boSel?" sel":"")+'" data-sm-type-chip="bestof">'+
       '<button type="button" class="bestof-label" data-action="sm-bestof">Best of</button>'+
       '<input type="text" id="sm-bestof" inputmode="numeric" pattern="[0-9]*" autocomplete="off" '+
-        'value="'+esc(s.bestOfRaw)+'" aria-label="Best of how many frames, odd number 3, 5, 7, 9">'+
+        'value="'+esc(s.bestOfRaw)+'" aria-label="Best of how many frames, odd number 3, 5, 7, 9. Leave blank for Normal Frames">'+
     '</span>'+
     '<button class="chipbtn'+(s.type==="century"?" sel":"")+'" data-action="sm-century" data-sm-type-chip="century">Century / Time</button></div>'+
     '<div id="sm-bestof-err" class="small" style="color:var(--red);margin-top:7px">'+esc(boErr)+'</div>'+
+    '<div id="sm-bestof-hint" class="small muted" style="margin-top:7px">'+esc(boHint)+'</div>'+
     (s.type!=="century"
       ?'<label class="f">First frame balls</label><div class="ballrow">'+
         [6,10,15].map(function(b){
@@ -2082,13 +2113,19 @@ function doStartMatch(){
     return;
   }
   if(s.type==="bo"&&s.n!==1){
-    var boN=validBestOf(document.getElementById("sm-bestof")
-      ?document.getElementById("sm-bestof").value:s.bestOfRaw);
-    if(!boN){ err.textContent="Enter odd number (3, 5, 7, 9...)";
-      var boErrEl=document.getElementById("sm-bestof-err");
-      if(boErrEl) boErrEl.textContent="Enter odd number (3, 5, 7, 9...)";
-      return; }
-    s.bestOf=boN; s.n=boN;
+    var boRaw=document.getElementById("sm-bestof")
+      ?document.getElementById("sm-bestof").value:s.bestOfRaw;
+    s.bestOfRaw=boRaw;
+    if(bestOfBlank(boRaw)){
+      s.type="normal"; /* blank Best of starts as Normal Frames */
+    }else{
+      var boN=validBestOf(boRaw);
+      if(!boN){ err.textContent="Enter odd number (3, 5, 7, 9...)";
+        var boErrEl=document.getElementById("sm-bestof-err");
+        if(boErrEl) boErrEl.textContent="Enter odd number (3, 5, 7, 9...)";
+        return; }
+      s.bestOf=boN; s.n=boN;
+    }
   }
   var ids=[a,b].concat(s.doubles?[a2,b2]:[]);
   if(ids.some(function(x){return !x;})){ err.textContent="Please select all players."; return; }
@@ -4221,7 +4258,8 @@ function viewSettings(){
         ' \u2014 Frame lost +'+r.lost+', frame won -'+r.won+
         '</div><div class="rdesc">'+desc+'</div></div>';}).join("")+
     '<div class="rule"><div class="rname">Best of (any odd number)</div>'+
-    '<div class="rdesc">Type any odd number 3 or above in the Best of box (3, 5, 7, 9, 11, 13...). '+
+    '<div class="rdesc">Type any odd number 3 or above in the Best of box (3, 5, 7, 9, 11, 13...), '+
+    'or leave the box blank to start as Normal Frames. '+
     'Frame lost +(n+1)/2, frame won -(n-1)/2. Even numbers are not accepted.</div></div>'+
     '<div class="rule"><div class="rname">Century</div>'+
     '<div class="rdesc">Last player pays per minute.</div></div>'+
@@ -4429,6 +4467,13 @@ document.addEventListener("click",function(ev){
   else if(a==="sm-single"){ startSel.type="bo"; startSel.n=1; renderStartForm(true); }
   else if(a==="sm-bestof"){ startSel.type="bo";
     startSel.n=validBestOf(startSel.bestOfRaw)||startSel.bestOf||3;
+    if(bestOfBlank(startSel.bestOfRaw)){
+      /* Tapping "Best of" after clearing the box restores the last
+         odd number; clearing it again returns to Normal Frames. */
+      startSel.bestOfRaw=String(startSel.n);
+      var boBox=document.getElementById("sm-bestof");
+      if(boBox) boBox.value=startSel.bestOfRaw;
+    }
     renderStartForm(true);
     setTimeout(function(){ var bi=document.getElementById("sm-bestof");
       if(bi){ bi.focus(); try{ bi.select(); }catch(e){} } },60); }
@@ -4738,7 +4783,8 @@ document.addEventListener("click",function(ev){
   }
 });
 document.addEventListener("focusin",function(ev){
-  /* Focusing the Best of box selects the Best-of type. */
+  /* Focusing the Best of box selects Best-of, or Normal Frames
+     when the box is blank. */
   if(ev.target.id==="sm-bestof"&&startSel&&!(startSel.type==="bo"&&startSel.n!==1))
     onBestOfInput(ev.target.value);
 });
