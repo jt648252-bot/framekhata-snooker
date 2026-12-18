@@ -1247,8 +1247,7 @@ function renderChrome(){
   var playing=S.matches.length, free=0;
   for(var t=0;t<S.settings.tableCount;t++) if(!activeMatchOnTable(t)&&!S.settings.tableClosed[t]) free++;
   document.getElementById("topstats").innerHTML =
-    '<span class="chip">Playing: '+playing+'</span><span class="chip">Free: '+free+
-    '</span><span class="chip">Income today: '+rs(todayIncome())+'</span>';
+    '<span class="chip">Playing: '+playing+'</span><span class="chip">Free: '+free+'</span>';
   var tabs=[["tables","🎱","Tables"],["players","👥","Players"],["reports","📊","Reports"],["audit","📜","Audit"],["settings","⚙️","Settings"]];
   document.getElementById("tabs").innerHTML = tabs.map(function(t){
     return '<button data-action="nav" data-screen="'+t[0]+'" class="'+(ui.screen===t[0]?"active":"")+
