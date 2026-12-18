@@ -526,6 +526,19 @@ html[data-theme="light"] .sm-summary{border-color:rgba(160,120,20,.45);backgroun
 html[data-theme="light"] .bestof-chip{border-color:rgba(10,60,35,.26);background:#ffffff}
 html[data-theme="light"] .bestof-chip.sel{background:var(--grad-felt);border-color:rgba(10,122,66,.4)}
 .bestof-edit{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+/* Century players selection (popup 2, only when Century is selected) */
+.century-pick-list{border:1.5px solid rgba(255,255,255,.16);border-radius:20px;
+  padding:6px 14px;background:var(--glass),var(--surface2)}
+.century-pick-row{display:flex;align-items:center;gap:12px;padding:10px 0;
+  border-bottom:1px solid var(--line)}
+.century-pick-row:last-child{border-bottom:0}
+.century-pick-row .avatar{width:44px;height:44px;font-size:17px}
+.century-pick-row .cp-main{flex:1;min-width:0}
+.century-pick-row .cp-name{display:block;font-size:16.5px;font-weight:900;
+  overflow-wrap:anywhere;line-height:1.3}
+.century-pick-row .cp-sub{display:block;margin-top:3px}
+.century-pick-row .btn{flex:none}
+html[data-theme="light"] .century-pick-list{border-color:rgba(10,60,35,.2)}
 .qtybtn{min-width:46px;min-height:46px;border-radius:15px;border:1.5px solid rgba(255,255,255,.18);
   background:rgba(255,255,255,.07);color:var(--ink);font-size:20px;font-weight:850;
   box-shadow:var(--shadow);transition:transform .13s var(--ease)}
@@ -1724,7 +1737,7 @@ function startMatchForm(table){
       "Add player", function(){ navTo("players",null); playerForm(null); });
     return;
   }
-  startSel={table:table,step:1,type:"bo",n:3,bestOf:3,bestOfRaw:"3",ball:15,doubles:false,extraPlayers:[],target:100,
+  startSel={table:table,step:1,type:"bo",n:3,bestOf:3,bestOfRaw:"3",ball:15,doubles:false,centuryIds:null,centurySource:null,target:100,
     a:"",b:"",a2:"",b2:"",centuryAdd:""};
   pickerSlot=null; pickerQuery="";
   renderStartForm();
@@ -1744,7 +1757,7 @@ function playerBalanceInfo(pid){
 }
 var pickerSlot=null; /* slot whose inline list is open, or null */
 var pickerQuery="";
-function playerField(slot, inputId, selectedId){
+function playerField(slot, inputId, selectedId, placeholder){
   var p=selectedId?playerById(selectedId):null;
   var info=p?playerBalanceInfo(p.id):null;
   var open=pickerSlot===slot;
@@ -1756,7 +1769,7 @@ function playerField(slot, inputId, selectedId){
       :'<span class="pf-search-ic" aria-hidden="true">🔍</span>')+
     '<span class="pf-main">'+
       (p?'<span class="pf-name">'+esc(p.name)+'</span><span class="pf-sub">'+esc(info.text)+'</span>'
-        :'<span class="pf-name placeholder">— Select player —</span>'+
+        :'<span class="pf-name placeholder">'+esc(placeholder||"— Select player —")+'</span>'+
          '<span class="pf-sub">Tap to search players</span>')+
     '</span><span class="pf-chev" aria-hidden="true">▾</span></button>'+
     '<input type="hidden" id="'+inputId+'" value="'+esc(p?p.id:"")+'">'+
@@ -1775,23 +1788,36 @@ function pickerInlineHTML(slot){
 }
 function pickerSlotLabel(slot){
   return {a:"Player A",b:"Player B",a2:"Player A2 (partner)",b2:"Player B2 (partner)",
-    "century-add":"Add extra player (Century)"}[slot]||"Select player";
+    "century-add":"Add more players (Century)"}[slot]||"Select player";
 }
 /* Frame-match player ids (A/B, plus partners in doubles), in order. */
 function startFrameIds(s){
   return (s.doubles?[s.a,s.a2,s.b,s.b2]:[s.a,s.b]).filter(Boolean);
 }
-/* Every selected player: frame players + optional Century extras. */
-function startAllIds(s){
-  var out=startFrameIds(s);
-  (s.extraPlayers||[]).forEach(function(pid){ if(pid&&out.indexOf(pid)<0) out.push(pid); });
-  return out;
+/* Century players are selected in popup 2 (when Century is chosen),
+   prefilled with the popup 1 players. The list is kept when switching
+   type away and back, and when going back to popup 1. If the popup 1
+   players change and the Century list was never customised (still the
+   old prefill), it is prefilled again from the new popup 1 players. */
+function ensureCenturyIds(s){
+  var frame=startFrameIds(s);
+  if(!Array.isArray(s.centuryIds)){
+    s.centuryIds=frame.slice(); s.centurySource=frame.join("|"); return;
+  }
+  if(s.centurySource!=null&&s.centuryIds.join("|")===s.centurySource&&
+     frame.join("|")!==s.centurySource){
+    s.centuryIds=frame.slice(); s.centurySource=frame.join("|");
+  }
+}
+function startCenturyIds(s){
+  ensureCenturyIds(s);
+  return s.centuryIds.filter(function(pid){ return pid&&playerById(pid); });
 }
 function pickerExcludedIds(slot){
   var s=startSel; if(!s) return [];
-  if(slot==="century-add") return startAllIds(s);
+  if(slot==="century-add") return startCenturyIds(s);
   return (s.doubles?["a","b","a2","b2"]:["a","b"]).filter(function(k){return k!==slot;})
-    .map(function(k){return s[k];}).filter(Boolean).concat(s.extraPlayers||[]);
+    .map(function(k){return s[k];}).filter(Boolean);
 }
 function pickerSelectedId(slot){
   var s=startSel; if(!s) return "";
@@ -1882,7 +1908,7 @@ function validateStartPlayers(){
                     :[["a","Player A"],["b","Player B"]];
   for(var i=0;i<need.length;i++)
     if(!s[need[i][0]]) return "Please select "+need[i][1]+".";
-  var ids=startAllIds(s);
+  var ids=startFrameIds(s);
   if(new Set(ids).size!==ids.length) return "The same player cannot be selected twice.";
   var busy=startFrameIds(s).filter(function(id){
     var mm=matchOfPlayer(id); return mm&&mm.status!=="finished"; });
@@ -1894,6 +1920,7 @@ function goStartOptions(){
   var msg=validateStartPlayers();
   if(msg){ if(err) err.textContent=msg; return; }
   pickerSlot=null; pickerQuery="";
+  ensureCenturyIds(startSel);
   startSel.step=2;
   renderStartForm(true);
 }
@@ -1910,12 +1937,10 @@ function renderStartForm(keep){
      hidden inputs just mirror them for the form. Never read selections
      back from the DOM: back-navigation field restore can hold a stale
      snapshot from before the picker opened. */
-  if(!keep){ s.a=""; s.b=""; s.a2=""; s.b2=""; s.centuryAdd=""; s.extraPlayers=[]; s.step=1; }
-  if(!Array.isArray(s.extraPlayers)) s.extraPlayers=[];
+  if(!keep){ s.a=""; s.b=""; s.a2=""; s.b2=""; s.centuryAdd=""; s.centuryIds=null; s.centurySource=null; s.step=1; }
   if(keep&&document.getElementById("sm-target")) s.target=numVal("sm-target")||100;
   if(keep&&document.getElementById("sm-bestof")) s.bestOfRaw=document.getElementById("sm-bestof").value;
   if(s.step===2){ renderStartOptions(); return; }
-  var total=startAllIds(s).length;
   var playersHTML='<div class="chips" style="margin-top:12px">'+
     '<button class="chipbtn'+(!s.doubles?" sel":"")+'" data-action="sm-doubles" data-v="0">Singles (1 vs 1)</button>'+
     '<button class="chipbtn'+(s.doubles?" sel":"")+'" data-action="sm-doubles" data-v="1">Doubles (2 vs 2)</button></div>'+
@@ -1924,19 +1949,8 @@ function renderStartForm(keep){
     '<label class="f">Player B'+(s.doubles?" (Team B)":"")+'</label>'+playerField("b","sm-b",s.b)+
     (s.doubles?'<label class="f">Player B2 (partner)</label>'+playerField("b2","sm-b2",s.b2):"")+
     '<div class="btnrow"><button class="btn sm" data-action="sm-add-player">＋ Add a new player here</button></div>'+
-    '<label class="f">Add more players (Century only, optional)</label>'+
-    '<p class="small muted" style="margin:0 0 4px">Only for Century with more players. '+
-    'The players above are already included; extra players here play only if you choose '+
-    'Century in the next step. Total selected: <strong>'+total+'</strong> (maximum 10).</p>'+
-    (s.extraPlayers.length
-      ?'<div class="bill" style="padding:6px 14px;margin-top:8px">'+s.extraPlayers.map(function(pid){
-          return '<div class="mini-player"><span class="mn">'+esc(playerName(pid))+' (extra)</span>'+
-            '<button class="btn sm danger" data-action="sm-century-remove" data-id="'+pid+'">Remove</button></div>';
-        }).join("")+'</div>'
-      :"")+
-    playerField("century-add","sm-century-add",s.centuryAdd)+
-    '<div class="btnrow" style="margin-top:10px">'+
-    '<button class="btn" data-action="sm-century-add">＋ Add extra player</button></div>';
+    '<p class="small muted" style="margin:10px 0 0">For Century, select Century in the next step — '+
+    'you can add more players there (minimum 2, maximum 10).</p>';
   openSheet(sheetHead("Start match — "+tableName(s.table),
       "Step 1 of 2 · Select players"+(offPeakActive()?" · Off-peak / student rate is active":""))+
     playersHTML+
@@ -1969,7 +1983,7 @@ function startTypeLabel(s){
 function startRuleHTML(s){
   var rate=frameRateFor(s.table,s.ball,s.doubles);
   if(s.type==="century")
-    return "Century rule: <strong>2 or more players</strong>, decided score to complete (target) below. "+
+    return "Century rule: <strong>minimum 2 players, maximum 10 players</strong>, decided score to complete (target) below. "+
       "Each player has his own score card. <strong>Click a player's card</strong> to open it, mark the current break with "+
       "<strong>+2 to +7 and +10</strong>, then press <strong>Submit</strong> to add that break to his previous total score. "+
       "Whoever reaches the target on Submit is marked <strong>Winner</strong> and stops. "+
@@ -1997,10 +2011,9 @@ function startRuleHTML(s){
 function startSummarySub(s){
   var rate=frameRateFor(s.table,s.ball,s.doubles);
   return startTypeLabel(s)+(s.type==="century"
-      ?" · Target "+(s.target||100)+" · "+rs(S.settings.centuryRate)+"/min · last player pays"
-      :" · "+s.ball+" Ball · "+rs(rate)+"/frame")+
-    (s.type!=="century"&&s.extraPlayers.length
-      ?" · "+s.extraPlayers.length+" extra player(s) play only in Century":"");
+      ?" · "+startCenturyIds(s).length+" players · Target "+(s.target||100)+" · "+
+        rs(S.settings.centuryRate)+"/min · last player pays"
+      :" · "+s.ball+" Ball · "+rs(rate)+"/frame");
 }
 /* Typing in the Best of box: an odd number selects Best-of, a blank
    box selects Normal Frames, anything else (even, 1, invalid) stays
@@ -2016,6 +2029,7 @@ function onBestOfInput(value){
   var n=validBestOf(value);
   if(n){ s.bestOf=n; s.n=n; }
   if(wasCentury){
+    pickerSlot=null; pickerQuery="";
     renderStartForm(true);
     var bi=document.getElementById("sm-bestof");
     if(bi){ bi.focus(); try{ bi.setSelectionRange(bi.value.length,bi.value.length); }catch(e){} }
@@ -2037,6 +2051,39 @@ function onBestOfInput(value){
   var subEl=document.getElementById("sm-summary-sub");
   if(subEl) subEl.textContent=startSummarySub(s);
 }
+/* Century players selection, shown in popup 2 only when Century is
+   selected: prefilled list with remove, inline searchable add field
+   and an Add more players button. Minimum 2, maximum 10. */
+function centuryPlayersSectionHTML(s){
+  var ids=startCenturyIds(s);
+  var canRemove=ids.length>2;
+  var rows=ids.map(function(pid){
+    var pl=playerById(pid), info=playerBalanceInfo(pid);
+    return '<div class="century-pick-row">'+
+      '<span class="avatar" aria-hidden="true">'+esc(pl.name.charAt(0).toUpperCase())+'</span>'+
+      '<span class="cp-main"><span class="cp-name">'+esc(pl.name)+'</span>'+
+      '<span class="cp-sub"><span class="badge '+info.cls+'">'+esc(info.text)+'</span></span></span>'+
+      '<button type="button" class="btn sm danger" data-action="sm-century-remove" data-id="'+pid+'"'+
+      (canRemove?"":" disabled")+' aria-label="Remove '+esc(pl.name)+' from Century"'+
+      (canRemove?"":' title="Minimum 2 players"')+'>Remove</button></div>';
+  }).join("");
+  var addHTML=ids.length>=10
+    ?'<p class="small" style="margin:12px 0 0"><strong>Maximum 10 players</strong> '+
+     '<span class="muted">in one Century match. Remove a player to add another.</span></p>'
+    :'<label class="f">Add more players</label>'+
+     playerField("century-add","sm-century-add",s.centuryAdd,"— Select player to add —")+
+     '<p class="small muted" style="margin:8px 0 0">Search and select a player above, '+
+     'then tap <strong>Add more players</strong>. Repeat to add up to 10 players.</p>'+
+     '<div class="btnrow" style="margin-top:10px">'+
+     '<button type="button" class="btn gold" data-action="sm-century-add">＋ Add more players'+
+     (s.centuryAdd?" — add "+esc(playerName(s.centuryAdd)):"")+'</button></div>';
+  return '<label class="f">Century players ('+ids.length+' selected)</label>'+
+    '<p class="small muted" style="margin:0 0 10px"><strong>Minimum 2 players</strong> · '+
+    'maximum 10 players.'+(canRemove?"":" Remove is disabled at 2 players.")+'</p>'+
+    '<div class="century-pick-list">'+rows+'</div>'+
+    addHTML+
+    '<div id="sm-century-err" class="small" style="color:var(--red);margin-top:8px"></div>';
+}
 function renderStartOptions(){
   var s=startSel;
   if(s.bestOfRaw==null) s.bestOfRaw=String(s.bestOf||3);
@@ -2048,10 +2095,10 @@ function renderStartOptions(){
     :"Leave Best of blank = Normal Frames.";
   var teamA=s.doubles?[s.a,s.a2]:[s.a], teamB=s.doubles?[s.b,s.b2]:[s.b];
   var summaryMain=s.type==="century"
-    ? esc(startAllIds(s).map(playerName).join(", "))
+    ? esc(startCenturyIds(s).map(playerName).join(", "))
     : esc(teamNames(teamA))+" vs "+esc(teamNames(teamB));
   openSheet(sheetHead("Match options — "+tableName(s.table),
-      "Step 2 of 2 · Match type and balls"+(offPeakActive()?" · Off-peak / student rate is active":""))+
+      (s.type==="century"?"Step 2 of 2 · Century players and target":"Step 2 of 2 · Match type and balls")+(offPeakActive()?" · Off-peak / student rate is active":""))+
     '<label class="f">Match type</label><div class="chips">'+
     '<button class="chipbtn'+(s.type==="normal"?" sel":"")+'" data-action="sm-normal" data-sm-type-chip="normal">Normal Frames</button>'+
     '<button class="chipbtn'+(s.type==="bo"&&s.n===1?" sel":"")+'" data-action="sm-single" data-sm-type-chip="single">Single Frame</button>'+
@@ -2061,8 +2108,9 @@ function renderStartOptions(){
         'value="'+esc(s.bestOfRaw)+'" aria-label="Best of how many frames, odd number 3, 5, 7, 9. Leave blank for Normal Frames">'+
     '</span>'+
     '<button class="chipbtn'+(s.type==="century"?" sel":"")+'" data-action="sm-century" data-sm-type-chip="century">Century / Time</button></div>'+
-    '<div id="sm-bestof-err" class="small" style="color:var(--red);margin-top:7px">'+esc(boErr)+'</div>'+
-    '<div id="sm-bestof-hint" class="small muted" style="margin-top:7px">'+esc(boHint)+'</div>'+
+    (s.type==="century"?""
+      :'<div id="sm-bestof-err" class="small" style="color:var(--red);margin-top:7px">'+esc(boErr)+'</div>'+
+       '<div id="sm-bestof-hint" class="small muted" style="margin-top:7px">'+esc(boHint)+'</div>')+
     (s.type!=="century"
       ?'<label class="f">First frame balls</label><div class="ballrow">'+
         [6,10,15].map(function(b){
@@ -2070,7 +2118,8 @@ function renderStartOptions(){
             '" aria-pressed="'+(s.ball===b?"true":"false")+'"><span class="bb-n">'+b+'</span>'+
             '<span class="bb-l">BALL</span><span class="bb-r">'+rs(frameRateFor(s.table,b,s.doubles))+'/frame</span></button>';
         }).join("")+'</div>'
-      :'<label class="f" for="sm-target">Decided score to complete (target)</label>'+
+      :centuryPlayersSectionHTML(s)+
+        '<label class="f" for="sm-target">Decided score to complete (target)</label>'+
         '<input type="number" id="sm-target" min="1" inputmode="numeric" value="'+(s.target||100)+'">'+
         '<div class="chips" style="margin-top:9px">'+[50,100,150].map(function(t){
           return '<button class="chipbtn'+(Number(s.target)===t?" sel":"")+'" data-action="sm-target-chip" data-v="'+t+'">'+t+'</button>';
@@ -2090,10 +2139,11 @@ function doStartMatch(){
   var a2=s.doubles?(s.a2||""):"", b2=s.doubles?(s.b2||""):"";
   var err=document.getElementById("sm-err");
   if(s.type==="century"){
-    var cids=startAllIds(s);
+    var cids=startCenturyIds(s).slice();
     var target=Math.floor(document.getElementById("sm-target")?numVal("sm-target"):(s.target||100));
-    if(cids.length<2){ err.textContent="Add at least 2 players for Century."; return; }
+    if(cids.length<2){ err.textContent="Minimum 2 players for Century. Add more players above, then start."; return; }
     if(cids.length>10){ err.textContent="Maximum 10 players in one Century match."; return; }
+    if(new Set(cids).size!==cids.length){ err.textContent="The same player cannot be selected twice."; return; }
     if(!(target>=1)){ err.textContent="Enter the decided score to complete (target), for example 100."; return; }
     var cbusy=cids.filter(function(id){ var mm=matchOfPlayer(id); return mm&&mm.status!=="finished"; });
     if(cbusy.length){ err.textContent=playerName(cbusy[0])+" is already playing."; return; }
@@ -2304,43 +2354,100 @@ function popupHead(title,sub,id){
   return '<div class="row"><div><h2>'+esc(title)+'</h2>'+(sub?'<div class="muted small">'+esc(sub)+'</div>':"")+
     '</div><button class="iconbtn close" data-action="next-keep" data-id="'+id+'" aria-label="Close">\u2715</button></div>';
 }
-/* Best-of editor in the Next frame popup (Best-of matches only):
-   prefilled with the running match number, odd numbers only. A valid
-   odd number updates the match at once (card, winning score, checkout
-   formula); an even/invalid number is rejected and blocks leaving. */
+/* Best of editor in the Next frame popup, shown clearly ABOVE the
+   ball buttons (no scrolling) for frame matches: Normal Frames and
+   Best-of (not Century, not Single Frame). Prefilled with the current
+   Best-of number, or BLANK for Normal Frames. Blank rule here too:
+   blank = Normal Frames. The pending choice applies together with
+   the ball choice on Keep / ball tap, and before checkout on
+   Finish / Checkout. Odd 3+ = Best of that number; even/invalid is
+   rejected and blocks the choice. */
+function nextBestOfRuleText(m,value){
+  if(bestOfBlank(value))
+    return "Normal Frames: each player pays for the frames he lost.";
+  var n=validBestOf(value);
+  if(!n) return "";
+  var r=bestOfRates(n);
+  return "Best of "+n+": frame lost +"+fmtFrames(r.lost)+
+    ", frame won -"+fmtFrames(r.won)+" \u00b7 first to "+Math.ceil(n/2)+".";
+}
 function bestOfEditHTML(m){
-  if(m.type!=="bo"||m.n===1) return "";
-  var r=bestOfRates(m.n);
-  return '<label class="f" for="nf-bestof">Best of</label>'+
-    '<div class="bestof-edit"><span class="bestof-chip sel">'+
+  if(m.type==="century"||(m.type==="bo"&&m.n===1)) return "";
+  if(m.type!=="bo"&&m.type!=="normal") return "";
+  var value=m.type==="bo"?String(m.n):"";
+  return '<div style="margin-top:14px">'+
+    '<div class="bestof-edit"><span class="bestof-chip'+(value?" sel":"")+'" id="nf-bestof-chip">'+
     '<span class="bestof-label">Best of</span>'+
     '<input type="text" id="nf-bestof" data-id="'+m.id+'" inputmode="numeric" pattern="[0-9]*" '+
-      'autocomplete="off" value="'+m.n+'" aria-label="Best of how many frames, odd number 3, 5, 7, 9"></span>'+
-    '<span class="small muted" id="nf-bestof-rule">Frame lost +'+fmtFrames(r.lost)+
-      ', frame won -'+fmtFrames(r.won)+' · first to '+Math.ceil(m.n/2)+'</span></div>'+
-    '<div id="nf-bestof-err" class="small" style="color:var(--red);margin-top:7px"></div>';
+      'autocomplete="off" value="'+value+'" placeholder="—" '+
+      'aria-label="Best of how many frames, odd number 3, 5, 7, 9. Leave blank for Normal Frames"></span>'+
+    '<span class="small"><strong>Blank = Normal Frames</strong></span></div>'+
+    '<div class="small muted" id="nf-bestof-rule" style="margin-top:7px">'+
+      esc(nextBestOfRuleText(m,value))+
+      ' Applies on Keep, ball choice or Finish / Checkout.</div>'+
+    '<div id="nf-bestof-err" class="small" style="color:var(--red);margin-top:7px"></div></div>';
 }
 function onNextBestOfInput(el){
   var m=matchById(el.getAttribute("data-id")); if(!m) return;
-  var n=validBestOf(el.value);
+  var blank=bestOfBlank(el.value), n=validBestOf(el.value);
   var errEl=document.getElementById("nf-bestof-err");
-  if(!n){ if(errEl) errEl.textContent="Enter odd number (3, 5, 7, 9...)"; return; }
-  if(errEl) errEl.textContent="";
-  if(m.n!==n){
-    m.n=n; m.custom=null; updateMatchStatus(m); save(); render();
+  var chip=document.getElementById("nf-bestof-chip");
+  if(chip) chip.classList.toggle("sel",!!n);
+  if(!blank&&!n){
+    if(errEl) errEl.textContent="Enter odd number (3, 5, 7, 9...), or leave blank for Normal Frames.";
+    return;
   }
-  var r=bestOfRates(n), ruleEl=document.getElementById("nf-bestof-rule");
-  if(ruleEl) ruleEl.textContent="Frame lost +"+fmtFrames(r.lost)+", frame won -"+
-    fmtFrames(r.won)+" · first to "+Math.ceil(n/2);
+  if(errEl) errEl.textContent="";
+  var ruleEl=document.getElementById("nf-bestof-rule");
+  if(ruleEl) ruleEl.textContent=nextBestOfRuleText(m,el.value)+
+    " Applies on Keep, ball choice or Finish / Checkout.";
   var winEl=document.getElementById("nf-win-formula");
-  if(winEl) winEl.innerHTML=winningFormulaHTML(m);
+  if(winEl) winEl.innerHTML=winningFormulaHTML(m,blank?0:n);
 }
-function winningFormulaHTML(m){
+/* Apply the pending Next frame Best of choice to the match.
+   Blank converts to Normal Frames; odd 3+ converts/changes Best-of.
+   Returns false (and shows the error) for even/invalid numbers. */
+function applyNextBestOf(m,value){
+  if(!m||m.type==="century"||(m.type==="bo"&&m.n===1)) return true;
+  if(bestOfBlank(value)){
+    if(m.type!=="normal"){
+      m.type="normal"; m.n=0; m.custom=null;
+      m.status="playing"; m.winnerSide=null;
+      save(); render();
+    }
+    return true;
+  }
+  var n=validBestOf(value);
+  if(!n){
+    var errEl=document.getElementById("nf-bestof-err");
+    if(errEl) errEl.textContent="Enter odd number (3, 5, 7, 9...), or leave blank for Normal Frames.";
+    var boEl=document.getElementById("nf-bestof");
+    if(boEl) boEl.focus();
+    return false;
+  }
+  if(m.type!=="bo"||m.n!==n){
+    m.type="bo"; m.n=n; m.custom=null; updateMatchStatus(m);
+    save(); render();
+  }
+  return true;
+}
+function winningFormulaHTML(m,pendingN){
   var info=matchRateInfo(m);
-  var netA=bestOfNet(m.n,m.scoreA,m.scoreB), netB=bestOfNet(m.n,m.scoreB,m.scoreA);
+  if(pendingN===0){
+    var lostByA=info.entries.filter(function(e){return e.side==="B";});
+    var lostByB=info.entries.filter(function(e){return e.side==="A";});
+    return 'Normal Frames at checkout — <strong>'+esc(teamNames(m.teamA))+
+      ' pays '+m.scoreB+' lost frame'+(m.scoreB===1?"":"s")+' ('+rs(entriesAmount(lostByA))+
+      ')</strong> \u00b7 <strong>'+esc(teamNames(m.teamB))+' pays '+m.scoreA+
+      ' lost frame'+(m.scoreA===1?"":"s")+' ('+rs(entriesAmount(lostByB))+
+      ')</strong>. Each lost frame at its own ball rate. '+
+      'You can still add, undo or correct scores until checkout.';
+  }
+  var n=pendingN||m.n;
+  var netA=bestOfNet(n,m.scoreA,m.scoreB), netB=bestOfNet(n,m.scoreB,m.scoreA);
   return 'Per-frame at checkout — <strong>'+esc(teamNames(m.teamA))+': '+
-    esc(bestOfCalcText(m.n,m.scoreA,m.scoreB))+'</strong> ('+esc(signedRs(Math.round(netA*info.averageRate)))+
-    ') · <strong>'+esc(teamNames(m.teamB))+': '+esc(bestOfCalcText(m.n,m.scoreB,m.scoreA))+'</strong> ('+
+    esc(bestOfCalcText(n,m.scoreA,m.scoreB))+'</strong> ('+esc(signedRs(Math.round(netA*info.averageRate)))+
+    ') \u00b7 <strong>'+esc(teamNames(m.teamB))+': '+esc(bestOfCalcText(n,m.scoreB,m.scoreA))+'</strong> ('+
     esc(signedRs(Math.round(netB*info.averageRate)))+')'+
     (info.mixed?' at the average rate <strong>'+rs(info.averageRate)+'/frame</strong> (mixed balls: '+esc(info.counts)+')'
       :' at '+rs(info.averageRate)+'/frame')+
@@ -2349,9 +2456,11 @@ function winningFormulaHTML(m){
 function nextFramePopup(m,side){
   var winner=side==="A"?teamNames(m.teamA):teamNames(m.teamB);
   openSheet(popupHead("Next frame?",
-      winner+" won the frame \u00b7 Score "+teamNames(m.teamA)+" "+m.scoreA+" - "+m.scoreB+" "+teamNames(m.teamB),m.id)+
-    '<p class="muted" style="margin:12px 0 0">Choose the ball type for the next frame.</p>'+
-    ballButtonsHTML(m)+bestOfEditHTML(m)+
+      winner+" won the frame \u00b7 Score "+teamNames(m.teamA)+" "+m.scoreA+" - "+m.scoreB+" "+
+      teamNames(m.teamB)+" \u00b7 "+matchLabel(m),m.id)+
+    bestOfEditHTML(m)+
+    '<p class="muted" style="margin:14px 0 0">Choose the ball type for the next frame.</p>'+
+    ballButtonsHTML(m)+
     '<div class="btnrow"><button class="btn" data-action="next-keep" data-id="'+m.id+'">Keep '+
       currentBall(m)+' Ball</button>'+
     '<button class="btn gold" data-action="checkout" data-id="'+m.id+'">Finish / Checkout</button></div>',
@@ -2361,11 +2470,12 @@ function winningPopup(m){
   openSheet(popupHead("Winning score reached",
       teamNames(m.winnerSide==="A"?m.teamA:m.teamB)+" leads "+m.scoreA+"-"+m.scoreB+" \u00b7 "+matchLabel(m),m.id)+
     '<p style="line-height:1.55" id="nf-win-formula">'+winningFormulaHTML(m)+'</p>'+
+    bestOfEditHTML(m)+
     '<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
     '<button class="btn gold" data-action="checkout" data-id="'+m.id+'">Finish / Checkout</button>'+
     '<button class="btn primary" data-action="next-keep" data-id="'+m.id+'">Add more scores</button></div>'+
     '<p class="muted small" style="margin:14px 0 0">Adding more? Choose the next frame ball type:</p>'+
-    ballButtonsHTML(m)+bestOfEditHTML(m),
+    ballButtonsHTML(m),
     "winning:"+m.id,function(){ var mm=matchById(m.id); if(mm) winningPopup(mm); });
 }
 function setNextBall(id,ball){
@@ -4415,14 +4525,14 @@ document.addEventListener("click",function(ev){
   }
   if(!el) return;
   var a=el.getAttribute("data-action"), id=el.getAttribute("data-id");
-  /* Next frame popup: an even/invalid Best of number blocks leaving
-     (ball choice, Keep, Checkout) until an odd number is entered. */
-  if(a==="next-ball"||a==="next-keep"||a==="checkout"){
+  /* Next frame popup: pending Best of applies together with the ball
+     choice / Keep, and before checkout on Finish / Checkout (blank =
+     Normal Frames, odd 3+ = Best of). Even/invalid blocks the choice. */
+  if(a==="next-ball"||a==="next-keep"||a==="checkout"||(a==="overlay"&&ev.target===el)){
     var nfBo=document.getElementById("nf-bestof");
-    if(nfBo&&!validBestOf(nfBo.value)){
-      var nfErr=document.getElementById("nf-bestof-err");
-      if(nfErr) nfErr.textContent="Enter odd number (3, 5, 7, 9...)";
-      nfBo.focus(); return;
+    if(nfBo){
+      var nfMatch=matchById(nfBo.getAttribute("data-id"));
+      if(nfMatch&&!applyNextBestOf(nfMatch,nfBo.value)) return;
     }
   }
   if(a==="overlay"){ if(ev.target===el){
@@ -4464,7 +4574,7 @@ document.addEventListener("click",function(ev){
   else if(a==="save-payment") savePayment(id);
   else if(a==="sm-doubles"){ startSel.doubles=el.getAttribute("data-v")==="1";
     if(!startSel.doubles){ startSel.a2=""; startSel.b2=""; } renderStartForm(true); }
-  else if(a==="sm-single"){ startSel.type="bo"; startSel.n=1; renderStartForm(true); }
+  else if(a==="sm-single"){ pickerSlot=null; pickerQuery=""; startSel.type="bo"; startSel.n=1; renderStartForm(true); }
   else if(a==="sm-bestof"){ startSel.type="bo";
     startSel.n=validBestOf(startSel.bestOfRaw)||startSel.bestOf||3;
     if(bestOfBlank(startSel.bestOfRaw)){
@@ -4477,24 +4587,36 @@ document.addEventListener("click",function(ev){
     renderStartForm(true);
     setTimeout(function(){ var bi=document.getElementById("sm-bestof");
       if(bi){ bi.focus(); try{ bi.select(); }catch(e){} } },60); }
-  else if(a==="sm-normal"){ startSel.type="normal"; renderStartForm(true); }
-  else if(a==="sm-century"){ startSel.type="century"; renderStartForm(true); }
+  else if(a==="sm-normal"){ pickerSlot=null; pickerQuery=""; startSel.type="normal"; renderStartForm(true); }
+  else if(a==="sm-century"){ pickerSlot=null; pickerQuery=""; ensureCenturyIds(startSel); startSel.type="century"; renderStartForm(true); }
   else if(a==="sm-ball"){ startSel.ball=Number(el.getAttribute("data-b")); renderStartForm(true); }
   else if(a==="sm-next") goStartOptions();
   else if(a==="sm-back") backToStartPlayers();
   else if(a==="sm-century-add"){
+    ensureCenturyIds(startSel);
     var addId=startSel.centuryAdd||"";
-    if(!addId){ toast("Select a player first"); return; }
-    if(startAllIds(startSel).indexOf(addId)>=0){ toast(playerName(addId)+" is already selected"); return; }
-    if(startAllIds(startSel).length>=10){ toast("Maximum 10 players in one Century match"); return; }
-    startSel.extraPlayers.push(addId);
+    var cErr=document.getElementById("sm-century-err");
+    if(startSel.centuryIds.length>=10){
+      if(cErr) cErr.textContent="Maximum 10 players in one Century match.";
+      toast("Maximum 10 players in one Century match"); return; }
+    if(!addId){ openPlayerPicker("century-add"); return; }
+    if(startSel.centuryIds.indexOf(addId)>=0){
+      if(cErr) cErr.textContent=playerName(addId)+" is already selected.";
+      toast(playerName(addId)+" is already selected"); return; }
+    startSel.centuryIds.push(addId);
     startSel.centuryAdd="";
-    var caEl=document.getElementById("sm-century-add"); if(caEl) caEl.value="";
-    renderStartForm(true);
+    pickerSlot=null; pickerQuery="";
+    rerenderStartFormKeepScroll();
+    toast(playerName(addId)+" added — "+startSel.centuryIds.length+" Century players");
   }
   else if(a==="sm-century-remove"){
-    startSel.extraPlayers=startSel.extraPlayers.filter(function(pid){return pid!==id;});
-    renderStartForm(true);
+    ensureCenturyIds(startSel);
+    if(startSel.centuryIds.length<=2){
+      var rErr=document.getElementById("sm-century-err");
+      if(rErr) rErr.textContent="Minimum 2 players for Century.";
+      toast("Minimum 2 players for Century"); return; }
+    startSel.centuryIds=startSel.centuryIds.filter(function(pid){return pid!==id;});
+    rerenderStartFormKeepScroll();
   }
   else if(a==="sm-target-chip"){ startSel.target=Number(el.getAttribute("data-v"))||100;
     var tgt=document.getElementById("sm-target"); if(tgt) tgt.value=startSel.target;
@@ -4506,8 +4628,8 @@ document.addEventListener("click",function(ev){
         var slots=startSel.doubles?["a","a2","b","b2"]:["a","b"], filled=false;
         for(var i=0;i<slots.length;i++)
           if(!startSel[slots[i]]){ startSel[slots[i]]=np.id; filled=true; break; }
-        if(!filled&&startAllIds(startSel).indexOf(np.id)<0
-          &&startAllIds(startSel).length<10) startSel.extraPlayers.push(np.id);
+        /* If all frame slots were filled, the new player can be
+           added in popup 2 under Century / Add more players. */
       }
       renderStartForm(true);
     };
