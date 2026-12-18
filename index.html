@@ -443,6 +443,45 @@ table.led.account-history th.num,table.led.account-history td.num{
 .searchbar{position:relative;margin-bottom:15px}
 .searchbar input{padding-left:47px;border-radius:999px}
 .searchbar span{position:absolute;left:17px;top:50%;transform:translateY(-50%);font-size:18px}
+
+/* ---------- searchable player picker ---------- */
+.player-field{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;
+  padding:9px 15px;border:1.5px solid rgba(255,255,255,.17);border-radius:16px;
+  background:rgba(255,255,255,.065);color:var(--ink);font:inherit;text-align:left;
+  transition:border-color .15s var(--ease),box-shadow .15s var(--ease),background .15s var(--ease)}
+.player-field:active{border-color:var(--felt);box-shadow:0 0 0 4px rgba(62,207,130,.24)}
+.player-field .pf-avatar{width:42px;height:42px;font-size:17px}
+.player-field .pf-search-ic{width:42px;height:42px;flex:none;display:grid;place-items:center;
+  border-radius:50%;border:1.5px dashed rgba(255,255,255,.3);font-size:18px;color:var(--muted)}
+.player-field .pf-main{flex:1;min-width:0}
+.player-field .pf-name{display:block;font-size:16.5px;font-weight:800;overflow-wrap:anywhere;line-height:1.3}
+.player-field .pf-name.placeholder{color:var(--muted);font-weight:700}
+.player-field .pf-sub{display:block;margin-top:2px;font-size:13px;color:var(--muted);line-height:1.4}
+.player-field .pf-chev{flex:none;font-size:15px;color:var(--muted)}
+.picker-search{margin-top:14px;margin-bottom:12px}
+.picker-list{max-height:min(52dvh,480px);overflow-y:auto;-webkit-overflow-scrolling:touch;
+  overscroll-behavior:contain;padding:2px}
+.picker-row{display:flex;align-items:center;gap:13px;width:100%;text-align:left;
+  min-height:68px;padding:12px 14px;margin-top:9px;border:1.5px solid rgba(255,255,255,.16);
+  border-radius:18px;background:var(--glass),var(--surface2);color:var(--ink);font:inherit;
+  box-shadow:var(--shadow);transition:all .15s var(--ease)}
+.picker-row:first-child{margin-top:0}
+.picker-row:active{transform:scale(.985);border-color:rgba(242,214,124,.65)}
+.picker-row.sel{border-color:rgba(94,227,154,.65);background:var(--green-bg)}
+.picker-row:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.picker-row .avatar{width:46px;height:46px;font-size:18px}
+.picker-row .pk-main{flex:1;min-width:0}
+.picker-row .pk-name{display:block;font-size:17px;font-weight:900;overflow-wrap:anywhere;line-height:1.3}
+.picker-row .pk-sub{display:block;margin-top:4px}
+.picker-row .pk-check{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;
+  background:var(--grad-felt);color:#fff;font-weight:900;font-size:16px}
+.picker-clear{justify-content:center;text-align:center;font-weight:850;color:var(--muted)}
+.picker-empty{text-align:center;padding:38px 16px;color:var(--muted);line-height:1.6}
+.picker-empty .ic{font-size:38px;display:block;margin-bottom:8px}
+html[data-theme="light"] .player-field{border-color:rgba(10,60,35,.30);background:#ffffff}
+html[data-theme="light"] .player-field .pf-search-ic{border-color:rgba(10,60,35,.35)}
+html[data-theme="light"] .picker-row{border-color:rgba(10,60,35,.2)}
+html[data-theme="light"] .picker-row.sel{border-color:rgba(10,122,66,.6);background:var(--green-bg)}
 .qtybtn{min-width:46px;min-height:46px;border-radius:15px;border:1.5px solid rgba(255,255,255,.18);
   background:rgba(255,255,255,.07);color:var(--ink);font-size:20px;font-weight:850;
   box-shadow:var(--shadow);transition:transform .13s var(--ease)}
@@ -1632,20 +1671,123 @@ function startMatchForm(table){
       "Add player", function(){ navTo("players",null); playerForm(null); });
     return;
   }
-  startSel={table:table,type:"bo",n:3,ball:15,doubles:false,centuryPlayers:[],target:100};
+  startSel={table:table,type:"bo",n:3,ball:15,doubles:false,centuryPlayers:[],target:100,
+    a:"",b:"",a2:"",b2:"",centuryAdd:""};
   renderStartForm();
 }
-function playerOptions(selected, exclude){
-  return '<option value="">— Select player —</option>'+S.players.slice()
-    .sort(function(a,b){return a.name.localeCompare(b.name);})
-    .map(function(p){ var b=balance(p.id);
-      return '<option value="'+p.id+'"'+(p.id===selected?" selected":"")+((Array.isArray(exclude)?exclude.indexOf(p.id)>=0:p.id===exclude)?" disabled":"")+'>'+
-        esc(p.name)+(b.frames>0?" ("+fmtFrames(b.frames)+" frames due)":b.frames<0?" ("+fmtFrames(Math.abs(b.frames))+" advance)":"")+'</option>';
-    }).join("");
+/* Searchable player picker: the field is a button + hidden input (same
+   ids/values as the old <select>, so match starting is unchanged). Tap
+   opens a bottom sheet with a search box and a scrollable player list;
+   it sits on the normal back stack, so back closes only the picker and
+   returns to Start match exactly as it was. */
+function playerBalanceInfo(pid){
+  var b=balance(pid);
+  if(b.frames>0) return {text:fmtFrames(b.frames)+" frames pending", cls:"b-owe"};
+  if(b.frames<0) return {text:fmtFrames(Math.abs(b.frames))+" advance", cls:"b-adv"};
+  return {text:"Account clear", cls:"b-clear"};
+}
+function playerField(slot, inputId, selectedId){
+  var p=selectedId?playerById(selectedId):null;
+  var info=p?playerBalanceInfo(p.id):null;
+  return '<button type="button" class="player-field" data-action="open-player-picker" data-slot="'+slot+
+    '" aria-haspopup="dialog" aria-label="'+(p?esc(p.name)+" selected. Tap to change player":"Select player")+'">'+
+    (p?'<span class="avatar pf-avatar" aria-hidden="true">'+esc(p.name.charAt(0).toUpperCase())+'</span>'
+      :'<span class="pf-search-ic" aria-hidden="true">🔍</span>')+
+    '<span class="pf-main">'+
+      (p?'<span class="pf-name">'+esc(p.name)+'</span><span class="pf-sub">'+esc(info.text)+'</span>'
+        :'<span class="pf-name placeholder">— Select player —</span>'+
+         '<span class="pf-sub">Tap to search players</span>')+
+    '</span><span class="pf-chev" aria-hidden="true">▾</span></button>'+
+    '<input type="hidden" id="'+inputId+'" value="'+esc(p?p.id:"")+'">';
+}
+var pickerSlot=null;
+function pickerSlotLabel(slot){
+  return {a:"Player A",b:"Player B",a2:"Player A2 (partner)",b2:"Player B2 (partner)",
+    "century-add":"Add a player"}[slot]||"Select player";
+}
+function pickerExcludedIds(slot){
+  var s=startSel; if(!s) return [];
+  if(slot==="century-add") return (s.centuryPlayers||[]).slice();
+  return (s.doubles?["a","b","a2","b2"]:["a","b"]).filter(function(k){return k!==slot;})
+    .map(function(k){return s[k];}).filter(Boolean);
+}
+function pickerSelectedId(slot){
+  var s=startSel; if(!s) return "";
+  return slot==="century-add"?(s.centuryAdd||""):(s[slot]||"");
+}
+function pickerListHTML(query){
+  var slot=pickerSlot, selected=pickerSelectedId(slot), excluded=pickerExcludedIds(slot);
+  var q=String(query||"").trim().toLowerCase();
+  var list=S.players.slice()
+    .sort(function(x,y){return x.name.localeCompare(y.name);})
+    .filter(function(p){ return !q||p.name.toLowerCase().indexOf(q)>=0; });
+  var html="";
+  if(!q){
+    html+='<button type="button" class="picker-row picker-clear'+(!selected?" sel":"")+
+      '" data-action="picker-pick" data-id="">— Select player —'+
+      (selected?' <span class="muted">(clear selection)</span>':"")+
+      (!selected?'<span class="pk-check" aria-hidden="true">✓</span>':"")+'</button>';
+  }
+  if(list.length===0){
+    return html+'<div class="picker-empty"><span class="ic" aria-hidden="true">🔍</span>'+
+      'No player found'+(q?' for "'+esc(query.trim())+'"':"")+
+      '<br><span class="small">Try another name.</span></div>';
+  }
+  html+=list.map(function(p){
+    var info=playerBalanceInfo(p.id);
+    var isSel=p.id===selected, isEx=excluded.indexOf(p.id)>=0;
+    return '<button type="button" class="picker-row'+(isSel?" sel":"")+'" data-action="picker-pick" data-id="'+p.id+'"'+
+      (isEx?" disabled":"")+' aria-label="'+esc(p.name)+", "+esc(info.text)+(isEx?", already selected":"")+'">'+
+      '<span class="avatar" aria-hidden="true">'+esc(p.name.charAt(0).toUpperCase())+'</span>'+
+      '<span class="pk-main"><span class="pk-name">'+esc(p.name)+'</span>'+
+      '<span class="pk-sub"><span class="badge '+info.cls+'">'+esc(info.text)+'</span>'+
+      (isEx?' <span class="badge b-closed">Already selected</span>':"")+'</span></span>'+
+      (isSel?'<span class="pk-check" aria-hidden="true">✓</span>':"")+'</button>';
+  }).join("");
+  return html;
+}
+function openPlayerPicker(slot){
+  if(!startSel) return;
+  pickerSlot=slot;
+  openSheet(
+    '<div class="row sheet-head"><div><h2>Select player</h2>'+
+    '<div class="muted small">'+esc(pickerSlotLabel(slot))+' · '+S.players.length+' players</div></div>'+
+    '<button class="iconbtn close" data-action="picker-close" aria-label="Close">✕</button></div>'+
+    '<div class="searchbar picker-search"><span aria-hidden="true">🔍</span>'+
+    '<input type="text" id="picker-search" placeholder="Search player..." autocomplete="off" '+
+    'aria-label="Search player"></div>'+
+    '<div class="picker-list" id="picker-list" role="listbox" aria-label="Players">'+
+    pickerListHTML("")+'</div>',
+    "player-picker:"+slot,function(){ openPlayerPicker(slot); });
+  setTimeout(function(){
+    var el=document.getElementById("picker-search");
+    if(el) el.focus();
+  },60);
+}
+function closePlayerPicker(){
+  pickerSlot=null;
+  /* Step back one level: Start match reopens exactly as it was. */
+  if(navTop().sheetKey&&navTop().sheetKey.indexOf("player-picker:")===0) goBackInternal();
+  else renderStartForm(true);
+}
+function pickPlayer(pid){
+  var slot=pickerSlot;
+  if(!startSel||!slot) return;
+  if(pid&&pickerExcludedIds(slot).indexOf(pid)>=0){
+    toast(playerName(pid)+" is already selected"); return;
+  }
+  if(slot==="century-add") startSel.centuryAdd=pid||"";
+  else startSel[slot]=pid||"";
+  closePlayerPicker();
 }
 function renderStartForm(keep){
   var s=startSel;
-  var prev=keep?{a:val("sm-a"),b:val("sm-b"),a2:val("sm-a2"),b2:val("sm-b2")}:{a:"",b:"",a2:"",b2:""};
+  /* Selections live only in startSel (the picker writes there); the
+     hidden inputs just mirror them for the form. Never read selections
+     back from the DOM: back-navigation field restore can hold a stale
+     snapshot from before the picker opened. */
+  if(!keep){ s.a=""; s.b=""; s.a2=""; s.b2=""; s.centuryAdd=""; }
+  var prev={a:s.a||"",b:s.b||"",a2:s.a2||"",b2:s.b2||""};
   if(!Array.isArray(s.centuryPlayers)) s.centuryPlayers=[];
   if(keep&&document.getElementById("sm-target")) s.target=numVal("sm-target")||100;
   if(s.type==="century"&&s.centuryPlayers.length===0){
@@ -1684,10 +1826,10 @@ function renderStartForm(keep){
               '<button class="btn sm danger" data-action="sm-century-remove" data-id="'+pid+'">Remove</button></div>';
           }).join("")+'</div>'
         :'<p class="small muted">No player selected yet. Add players one by one below.</p>')+
-      '<label class="f" for="sm-century-add">Add a player</label>'+
-      '<div class="row" style="flex-wrap:nowrap"><select id="sm-century-add" style="flex:1;min-width:0">'+
-        playerOptions("",s.centuryPlayers)+'</select>'+
-      '<button class="btn primary" data-action="sm-century-add" style="flex:none">＋ Add</button></div>'+
+      '<label class="f">Add a player</label>'+
+      '<div class="row" style="flex-wrap:nowrap"><div style="flex:1;min-width:0">'+
+        playerField("century-add","sm-century-add",s.centuryAdd)+'</div>'+
+      '<button class="btn primary" data-action="sm-century-add" style="flex:none;min-height:60px">＋ Add</button></div>'+
       '<div class="btnrow"><button class="btn sm" data-action="sm-add-player">＋ Add a new player here</button></div>'+
       '<label class="f" for="sm-target">Decided score to complete (target)</label>'+
       '<input type="number" id="sm-target" min="1" inputmode="numeric" value="'+(s.target||100)+'">'+
@@ -1700,10 +1842,10 @@ function renderStartForm(keep){
     playersHTML='<div class="chips" style="margin-top:12px">'+
     '<button class="chipbtn'+(!s.doubles?" sel":"")+'" data-action="sm-doubles" data-v="0">Singles (1 vs 1)</button>'+
     '<button class="chipbtn'+(s.doubles?" sel":"")+'" data-action="sm-doubles" data-v="1">Doubles (2 vs 2)</button></div>'+
-    '<label class="f" for="sm-a">Player A'+(s.doubles?" (Team A)":"")+'</label><select id="sm-a">'+playerOptions(prev.a,prev.b)+'</select>'+
-    (s.doubles?'<label class="f" for="sm-a2">Player A2 (partner)</label><select id="sm-a2">'+playerOptions(prev.a2,"")+'</select>':"")+
-    '<label class="f" for="sm-b">Player B'+(s.doubles?" (Team B)":"")+'</label><select id="sm-b">'+playerOptions(prev.b,prev.a)+'</select>'+
-    (s.doubles?'<label class="f" for="sm-b2">Player B2 (partner)</label><select id="sm-b2">'+playerOptions(prev.b2,"")+'</select>':"")+
+    '<label class="f">Player A'+(s.doubles?" (Team A)":"")+'</label>'+playerField("a","sm-a",prev.a)+
+    (s.doubles?'<label class="f">Player A2 (partner)</label>'+playerField("a2","sm-a2",prev.a2):"")+
+    '<label class="f">Player B'+(s.doubles?" (Team B)":"")+'</label>'+playerField("b","sm-b",prev.b)+
+    (s.doubles?'<label class="f">Player B2 (partner)</label>'+playerField("b2","sm-b2",prev.b2):"")+
     '<div class="btnrow"><button class="btn sm" data-action="sm-add-player">＋ Add a new player here</button></div>';
   }
   openSheet(sheetHead("Start match — "+tableName(s.table), offPeakActive()?"Off-peak / student rate is active":"")+
@@ -1722,8 +1864,8 @@ function renderStartForm(keep){
     "start-match:"+s.table,function(){ renderStartForm(true); });
 }
 function doStartMatch(){
-  var s=startSel, a=val("sm-a"), b=val("sm-b");
-  var a2=s.doubles?val("sm-a2"):"", b2=s.doubles?val("sm-b2"):"";
+  var s=startSel, a=s.a||"", b=s.b||"";
+  var a2=s.doubles?(s.a2||""):"", b2=s.doubles?(s.b2||""):"";
   var err=document.getElementById("sm-err");
   if(s.type==="century"){
     var cids=(s.centuryPlayers||[]).slice();
@@ -3909,6 +4051,7 @@ document.addEventListener("click",function(ev){
   if(a==="overlay"){ if(ev.target===el){
     var topKey=navTop().sheetKey||"";
     if(topKey.indexOf("century-foul:")===0) centuryFoulCancel(); /* outside foul popup: back to mark break */
+    else if(topKey.indexOf("player-picker:")===0) closePlayerPicker(); /* outside picker: back to Start match */
     else if(centuryBreak) centuryBreakCancel();
     else closeSheet(); } return; }
   if(a==="nav"){ var scr=el.getAttribute("data-screen");
@@ -3943,17 +4086,21 @@ document.addEventListener("click",function(ev){
   else if(a==="back-players"){ navTo("players",null); }
   else if(a==="record-payment") paymentForm(id);
   else if(a==="save-payment") savePayment(id);
-  else if(a==="sm-doubles"){ startSel.doubles=el.getAttribute("data-v")==="1"; renderStartForm(true); }
+  else if(a==="sm-doubles"){ startSel.doubles=el.getAttribute("data-v")==="1";
+    if(!startSel.doubles){ startSel.a2=""; startSel.b2=""; } renderStartForm(true); }
   else if(a==="sm-type"){ startSel.type="bo"; startSel.n=Number(el.getAttribute("data-n")); renderStartForm(true); }
   else if(a==="sm-normal"){ startSel.type="normal"; renderStartForm(true); }
   else if(a==="sm-century"){ startSel.type="century"; renderStartForm(true); }
   else if(a==="sm-ball"){ startSel.ball=Number(el.getAttribute("data-b")); renderStartForm(true); }
   else if(a==="sm-century-add"){
-    var addId=val("sm-century-add");
+    var addId=startSel.centuryAdd||"";
     if(!addId){ toast("Select a player first"); return; }
     if(startSel.centuryPlayers.indexOf(addId)>=0){ toast(playerName(addId)+" is already added"); return; }
     if(startSel.centuryPlayers.length>=10){ toast("Maximum 10 players in one Century match"); return; }
-    startSel.centuryPlayers.push(addId); renderStartForm(true);
+    startSel.centuryPlayers.push(addId);
+    startSel.centuryAdd="";
+    var caEl=document.getElementById("sm-century-add"); if(caEl) caEl.value="";
+    renderStartForm(true);
   }
   else if(a==="sm-century-remove"){
     startSel.centuryPlayers=startSel.centuryPlayers.filter(function(pid){return pid!==id;});
@@ -3970,6 +4117,9 @@ document.addEventListener("click",function(ev){
     };
     playerForm(null);
   }
+  else if(a==="open-player-picker") openPlayerPicker(el.getAttribute("data-slot"));
+  else if(a==="picker-pick") pickPlayer(id||"");
+  else if(a==="picker-close") closePlayerPicker();
   else if(a==="sm-start") doStartMatch();
   else if(a==="frame-won") frameWon(id,el.getAttribute("data-side"));
   else if(a==="century-open") openCenturyBreak(id,el.getAttribute("data-player"));
@@ -4231,6 +4381,10 @@ document.addEventListener("click",function(ev){
   }
 });
 document.addEventListener("input",function(ev){
+  if(ev.target.id==="picker-search"){
+    var list=document.getElementById("picker-list");
+    if(list) list.innerHTML=pickerListHTML(ev.target.value);
+  }
   if(ev.target.id==="set-club") updateClubHeader(ev.target.value);
   if(ev.target.id==="player-search"){
     ui.search=ev.target.value;
