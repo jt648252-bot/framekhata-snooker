@@ -22,6 +22,16 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="FrameKhata">
 <meta name="theme-color" content="#04120c">
+<script>/* Theme: read saved choice before first paint. Default dark. */
+(function(){try{var t=localStorage.getItem("framekhata_theme");
+if(t!=="light"&&t!=="dark")t="dark";
+document.documentElement.setAttribute("data-theme",t);
+var m=document.querySelector('meta[name="theme-color"]');
+if(m)m.setAttribute("content",t==="light"?"#f4f1e8":"#04120c");
+var c=document.querySelector('meta[name="color-scheme"]');
+if(c)c.setAttribute("content",t);
+}catch(e){document.documentElement.setAttribute("data-theme","dark");}})();
+</script>
 <link rel="icon" href="data:,">
 <title>FrameKhata — Snooker Club Manager | Snooker Club Software Pakistan</title>
 <script type="application/ld+json">
@@ -516,6 +526,163 @@ header.top h1{overflow-wrap:break-word}
   #print-area .receipt{width:72mm;padding:0}
 }
 #print-area{display:none}
+
+/* ---------- theme toggle (header) + segmented control (Settings) ---------- */
+.theme-toggle{flex:none;display:inline-flex;align-items:center;gap:7px;min-height:44px;
+  padding:9px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.32);
+  background:rgba(255,255,255,.13);color:#fff;font-size:14px;font-weight:850;
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.25);transition:transform .15s var(--ease),background .15s var(--ease)}
+.theme-toggle:active{transform:scale(.96)}
+.theme-toggle .tic{font-size:17px;line-height:1}
+.seg{display:flex;gap:4px;padding:5px;border-radius:999px;border:1.5px solid var(--line);
+  background:rgba(255,255,255,.05);max-width:380px}
+.segbtn{flex:1;min-height:48px;border:0;border-radius:999px;background:none;color:var(--muted);
+  font-size:15.5px;font-weight:850;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  transition:background .15s var(--ease),color .15s var(--ease)}
+.segbtn:active{transform:scale(.97)}
+.segbtn.sel{background:var(--grad-felt);color:#fff;
+  box-shadow:0 8px 20px rgba(10,122,66,.4),inset 0 1px 0 rgba(255,255,255,.3)}
+
+/* ---------- LIGHT THEME: same modern design, soft warm light ----------
+   Dark (default) is untouched above. Everything below only applies
+   when data-theme="light" is set on <html>. Print slip stays white. */
+html[data-theme="light"]{
+  color-scheme:light;
+  --bg:#f4f1e8; --surface:#ffffff; --surface2:#f8f6ef;
+  --ink:#12241a; --muted:#38503f;
+  --line:rgba(10,60,35,.17);
+  --felt:#0a7a42; --felt2:#e3f2e8;
+  --gold:#7c5a06; --gold-bg:rgba(185,140,28,.17);
+  --red:#b3261e; --red-bg:rgba(179,38,30,.10);
+  --green-bg:rgba(10,122,66,.13);
+  --blue:#1a56c4; --blue-bg:rgba(26,86,196,.11);
+  --glass:linear-gradient(165deg,rgba(255,255,255,.95),rgba(255,255,255,.6) 55%);
+  --shadow:0 2px 6px rgba(20,50,32,.08),0 14px 32px rgba(20,50,32,.12);
+  --shadow-lg:0 4px 12px rgba(20,50,32,.12),0 24px 50px rgba(20,50,32,.20);
+  --grad-head:linear-gradient(118deg,#0e7a45 0%,#0a5c33 58%,#07402a 100%);
+}
+html[data-theme="light"] body:before{
+  background:
+    radial-gradient(900px 460px at 88% -140px,rgba(232,198,90,.28),transparent 62%),
+    radial-gradient(1000px 620px at -12% -80px,rgba(19,163,92,.16),transparent 58%),
+    radial-gradient(820px 560px at 55% 112%,rgba(10,122,66,.12),transparent 60%),
+    linear-gradient(168deg,#faf7ef 0%,#f4f1e8 46%,#ece7da 100%)}
+html[data-theme="light"] ::selection{background:rgba(185,140,28,.35);color:#12241a}
+html[data-theme="light"] :focus-visible{outline-color:rgba(124,90,6,.9)}
+html[data-theme="light"] header.top{box-shadow:0 12px 30px rgba(7,64,42,.35)}
+/* bottom nav: light glass */
+html[data-theme="light"] nav.tabs{background:rgba(255,255,255,.90);
+  border-color:rgba(10,60,35,.18)}
+html[data-theme="light"] nav.tabs button{color:#33503f}
+html[data-theme="light"] nav.tabs button.active{color:#fff}
+@media(hover:hover){html[data-theme="light"] nav.tabs button:hover{color:#07402a}
+  html[data-theme="light"] nav.tabs button.active:hover{color:#fff}}
+/* table cards */
+html[data-theme="light"] .table-card:not(.playing):not(.closed){
+  background:radial-gradient(440px 230px at 50% -90px,rgba(19,163,92,.14),transparent 65%),
+    var(--glass),var(--surface)}
+html[data-theme="light"] .table-card.playing{border-color:rgba(185,140,28,.65);
+  background:radial-gradient(460px 240px at 90% -50px,rgba(232,198,90,.38),transparent 62%),
+    radial-gradient(520px 300px at -10% 110%,rgba(19,163,92,.20),transparent 62%),
+    linear-gradient(158deg,#eaf6ee 0%,#fdfaf0 60%,#ffffff 100%);
+  box-shadow:0 16px 38px rgba(20,50,32,.16),0 0 26px rgba(19,163,92,.16)}
+html[data-theme="light"] .table-card.playing .muted{color:#38503f}
+html[data-theme="light"] .table-card.playing .vs .mid{color:#38503f}
+html[data-theme="light"] .table-card.playing .vs .score{color:#7c5a06;text-shadow:none}
+html[data-theme="light"] .table-card.playing .mini-player{border-bottom-color:rgba(10,60,35,.16)}
+html[data-theme="light"] .table-card.playing .neg-score{color:var(--red)}
+html[data-theme="light"] .table-card.closed:before{background:rgba(10,60,35,.32)}
+/* badges */
+html[data-theme="light"] .b-free,html[data-theme="light"] .b-clear,
+html[data-theme="light"] .b-ok{color:#0a6b3a;border-color:rgba(10,122,66,.5)}
+html[data-theme="light"] .b-play,html[data-theme="light"] .b-low,
+html[data-theme="light"] .b-winner{color:#7c5a06;border-color:rgba(185,140,28,.6)}
+html[data-theme="light"] .table-card.playing .b-play{background:rgba(185,140,28,.16);
+  color:#6d4f04;border-color:rgba(185,140,28,.65)}
+html[data-theme="light"] .b-closed{background:rgba(10,60,35,.08)}
+html[data-theme="light"] .b-owe,html[data-theme="light"] .b-loser{border-color:rgba(179,38,30,.5)}
+html[data-theme="light"] .b-adv{border-color:rgba(26,86,196,.5)}
+/* buttons */
+html[data-theme="light"] .btn{border-color:rgba(10,60,35,.24);
+  background:linear-gradient(165deg,#ffffff,#f3f0e6);
+  box-shadow:0 4px 14px rgba(20,50,32,.12),inset 0 1px 0 #fff}
+html[data-theme="light"] .btn.primary{background:var(--grad-felt);color:#fff;
+  border-color:rgba(10,122,66,.4)}
+html[data-theme="light"] .btn.gold{background:var(--grad-gold);color:#241a02;
+  border-color:rgba(185,140,28,.55)}
+html[data-theme="light"] .btn.danger{background:var(--red-bg);color:var(--red);
+  border-color:rgba(179,38,30,.55)}
+html[data-theme="light"] .btn.canteen{background:var(--gold-bg);
+  border-color:rgba(185,140,28,.65);color:#6d4f04}
+html[data-theme="light"] .table-card.playing .btn.canteen{background:rgba(255,255,255,.75);
+  border-color:rgba(185,140,28,.65);color:#6d4f04}
+/* forms */
+html[data-theme="light"] label.f{color:#33503f}
+html[data-theme="light"] input[type=text],html[data-theme="light"] input[type=tel],
+html[data-theme="light"] input[type=number],html[data-theme="light"] input[type=time],
+html[data-theme="light"] input[type=password],html[data-theme="light"] input[type=date],
+html[data-theme="light"] select,html[data-theme="light"] textarea{
+  border-color:rgba(10,60,35,.30);background:#ffffff;color:var(--ink)}
+html[data-theme="light"] input::placeholder,
+html[data-theme="light"] textarea::placeholder{color:#5a7263}
+html[data-theme="light"] input:focus,html[data-theme="light"] select:focus,
+html[data-theme="light"] textarea:focus{background:#ffffff;
+  box-shadow:0 0 0 4px rgba(10,122,66,.22)}
+html[data-theme="light"] .chipbtn{border-color:rgba(10,60,35,.26);background:#ffffff}
+html[data-theme="light"] .chipbtn.sel{background:var(--grad-felt);border-color:rgba(10,122,66,.4);color:#fff}
+html[data-theme="light"] .switch .track{background:rgba(10,60,35,.28)}
+html[data-theme="light"] .seg{background:rgba(10,60,35,.06)}
+/* popups */
+html[data-theme="light"] .overlay{background:rgba(18,36,26,.45)}
+html[data-theme="light"] .sheet{background:#ffffff;border-color:rgba(10,60,35,.18)}
+@media(min-width:720px){html[data-theme="light"] .sheet{border-bottom-color:rgba(10,60,35,.18)}}
+html[data-theme="light"] .sheet-foot{background:#ffffff}
+html[data-theme="light"] .iconbtn{border-color:rgba(10,60,35,.24);background:rgba(10,60,35,.06)}
+/* scoring / century */
+html[data-theme="light"] .scorebtn{border-color:rgba(10,122,66,.5);
+  background:radial-gradient(300px 160px at 50% -40px,rgba(19,163,92,.16),transparent 65%),
+    linear-gradient(165deg,#ffffff,#f3f0e6)}
+html[data-theme="light"] .scorebtn .s{color:#7c5a06}
+html[data-theme="light"] .ballbtn{border-color:rgba(10,60,35,.26);background:#ffffff}
+html[data-theme="light"] .ballbtn.sel{background:var(--grad-felt);border-color:rgba(10,122,66,.4);color:#fff}
+html[data-theme="light"] .nextframe{
+  background:radial-gradient(340px 150px at 0 -40px,rgba(19,163,92,.15),transparent 65%),
+    rgba(10,122,66,.07);border-color:rgba(10,122,66,.5)}
+html[data-theme="light"] .century-card{border-color:rgba(10,60,35,.2)}
+html[data-theme="light"] .century-card.winner{border-color:rgba(185,140,28,.7);
+  background:radial-gradient(340px 170px at 50% -50px,rgba(232,198,90,.4),transparent 65%),
+    var(--glass),var(--surface2)}
+html[data-theme="light"] .century-card.loser{border-color:rgba(179,38,30,.55)}
+html[data-theme="light"] .century-card .ctap{color:#0a6b3a}
+html[data-theme="light"] .break-now .bnum{color:#7c5a06}
+html[data-theme="light"] .progress{background:rgba(10,60,35,.15)}
+html[data-theme="light"] .pointbtn{border-color:rgba(10,122,66,.5);background:#ffffff}
+html[data-theme="light"] .pointbtn.foul{background:var(--red-bg);border-color:rgba(179,38,30,.55)}
+/* data tables / stats / lists */
+html[data-theme="light"] table.led thead th{color:#33503f;
+  border-bottom-color:rgba(185,140,28,.55)}
+html[data-theme="light"] table.led tbody tr:nth-child(even) td{background:rgba(10,60,35,.045)}
+html[data-theme="light"] .stat .k{color:#33503f}
+/* bills / checkout */
+html[data-theme="light"] .bill,html[data-theme="light"] .rules{border-color:rgba(10,60,35,.2)}
+html[data-theme="light"] .bill .total,html[data-theme="light"] .bill .line.total-pay{
+  border-top-color:rgba(185,140,28,.6)}
+html[data-theme="light"] .pay-player{border-color:rgba(179,38,30,.55)}
+html[data-theme="light"] .pay-club{border-color:rgba(26,86,196,.55)}
+html[data-theme="light"] .pay-settled{color:#0a6b3a;border-color:rgba(10,122,66,.55)}
+html[data-theme="light"] .final-line{background:rgba(10,60,35,.05)}
+html[data-theme="light"] .final-line.settled{background:var(--green-bg);color:#0a6b3a;border-color:rgba(10,122,66,.55)}
+html[data-theme="light"] .final-line.due{background:var(--red-bg);border-color:rgba(179,38,30,.55)}
+html[data-theme="light"] .qtybtn{border-color:rgba(10,60,35,.26);background:#ffffff}
+html[data-theme="light"] .notice{
+  background:radial-gradient(420px 180px at 0 -60px,rgba(232,198,90,.4),transparent 65%),
+    rgba(185,140,28,.12);border-color:rgba(185,140,28,.55)}
+/* canteen / reports */
+html[data-theme="light"] .order-player{border-color:rgba(10,60,35,.2)}
+html[data-theme="light"] .order-player:active{border-color:rgba(185,140,28,.7)}
+html[data-theme="light"] .bar-track{background:rgba(10,60,35,.15)}
+
 </style>
 <link rel="manifest" href="manifest.json">
 </head>
@@ -524,6 +691,7 @@ header.top h1{overflow-wrap:break-word}
   <div class="ball" aria-hidden="true">8</div>
   <div><h1 id="club-name">FrameKhata Snooker Club</h1><div class="sub" id="club-sub">Snooker Club Manager</div></div>
   <div class="topstats" id="topstats"></div>
+  <button class="theme-toggle" id="theme-toggle" data-action="toggle-theme" aria-label="Switch to light theme"><span class="tic" aria-hidden="true">☀️</span><span id="theme-toggle-label">Light</span></button>
 </div></header>
 <nav class="tabs" id="tabs" aria-label="Main"></nav>
 <main class="wrap" id="app"></main>
@@ -536,6 +704,33 @@ header.top h1{overflow-wrap:break-word}
    (localStorage) so the same page works on web and inside the Android app.
    Backup Export/Import moves data between devices. */
 var LS_KEY = "framekhata_v1";
+/* Theme (Light / Dark): saved on this device, default dark premium.
+   Only colours change \u2014 no data, calculation or layout changes. */
+var THEME_KEY = "framekhata_theme";
+function currentTheme(){
+  return document.documentElement.getAttribute("data-theme")==="light" ? "light" : "dark";
+}
+function applyTheme(t){
+  t = (t==="light") ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", t);
+  try{ localStorage.setItem(THEME_KEY, t); }catch(e){}
+  var m=document.querySelector('meta[name="theme-color"]');
+  if(m) m.setAttribute("content", t==="light" ? "#f4f1e8" : "#04120c");
+  var c=document.querySelector('meta[name="color-scheme"]');
+  if(c) c.setAttribute("content", t);
+  var btn=document.getElementById("theme-toggle");
+  if(btn){
+    btn.querySelector(".tic").textContent = t==="light" ? "\uD83C\uDF19" : "\u2600\uFE0F";
+    document.getElementById("theme-toggle-label").textContent = t==="light" ? "Dark" : "Light";
+    btn.setAttribute("aria-label", t==="light" ? "Switch to dark theme" : "Switch to light theme");
+  }
+  var segs=document.querySelectorAll(".segbtn[data-theme-value]");
+  for(var i=0;i<segs.length;i++){
+    var on = segs[i].getAttribute("data-theme-value")===t;
+    segs[i].classList.toggle("sel", on);
+    segs[i].setAttribute("aria-pressed", on ? "true" : "false");
+  }
+}
 function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
 function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){
   return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
@@ -3517,7 +3712,14 @@ function viewSettings(){
       '<div class="btnrow"><button class="btn primary" data-action="unlock-settings">Open</button></div></div>';
   }
   var html='<h2 class="section-title">Settings Panel</h2>';
-  html+='<div class="card"><h3>Club and tables</h3>'+
+  var th=currentTheme();
+  html+='<div class="card"><h3>Theme</h3>'+
+    '<p class="small muted">Light or Dark. Applies instantly and is remembered on this device.</p>'+
+    '<div class="seg" role="group" aria-label="Theme">'+
+    '<button class="segbtn'+(th==="light"?" sel":"")+'" data-action="set-theme" data-theme-value="light" aria-pressed="'+(th==="light")+'">\u2600\uFE0F Light</button>'+
+    '<button class="segbtn'+(th==="dark"?" sel":"")+'" data-action="set-theme" data-theme-value="dark" aria-pressed="'+(th==="dark")+'">\uD83C\uDF19 Dark</button>'+
+    '</div></div>';
+  html+='<div class="card" style="margin-top:14px"><h3>Club and tables</h3>'+
     '<label class="f" for="set-club">Club name</label><input type="text" id="set-club" value="'+esc(st.clubName)+'">'+
     '<label class="f" for="set-tables">Number of tables</label><input type="number" id="set-tables" min="1" max="30" value="'+st.tableCount+'">'+
     '<div id="set-table-rows">'+tableSettingRows()+'</div></div>';
@@ -3692,6 +3894,8 @@ document.addEventListener("click",function(ev){
     else closeSheet(); } return; }
   if(a==="nav"){ var scr=el.getAttribute("data-screen");
     navTo(scr,scr==="players"?ui.playerId:null); }
+  else if(a==="toggle-theme") applyTheme(currentTheme()==="light" ? "dark" : "light");
+  else if(a==="set-theme") applyTheme(el.getAttribute("data-theme-value"));
   else if(a==="close-sheet") closeSheet();
   else if(a==="confirm-yes"){ var cb=confirmCb; confirmCb=null; closeSheet(); if(cb) cb(); }
   else if(a==="toggle-closed"){
@@ -4297,6 +4501,7 @@ setInterval(function(){
     "Checkout Won/Lost head label check failed");
   S.settings.billingRule=savedBilling; S.settings.advanceOn=savedAdvance;
 })();
+applyTheme(currentTheme());
 render();
 </script>
 </body>
