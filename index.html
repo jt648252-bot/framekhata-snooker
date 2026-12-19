@@ -941,6 +941,13 @@ function normalizeState(st){
     m.log=m.log.map(function(e){
       return typeof e==="string"?{side:e,ball:m.firstBall,rate:m.firstRate}:e;
     });
+    /* STRICT LOCK migration: frames already counted in an in-progress
+       match become the locked baseline under the match type they were
+       counted with. Later Best-of changes affect only new frames. */
+    if(m.type==="bo"||m.type==="normal"){
+      m.scoreA=Number(m.scoreA)||0; m.scoreB=Number(m.scoreB)||0;
+      lockExistingFrames(m,st.settings);
+    }
     if(!Array.isArray(m.canteen)) m.canteen=[];
     /* Player-wise canteen: new lines carry playerId. Old saved lines have
        no playerId and stay legacy table canteen, billed as before. */
@@ -1315,95 +1322,67 @@ function bestOfCalcText(n,framesWon,framesLost){
     " won x"+fmtFrames(r.won)+" = "+(net<0?"-":"")+fmtFrames(Math.abs(net))+
     " frame"+(Math.abs(net)===1?"":"s");
 }
-/* LIVE FRAME COUNTER — follows the loser, cumulative after every frame.
-   Best-of: counter = frames lost x L - frames won x W (L=(n+1)/2,
-   W=(n-1)/2), so Bo3 loser goes +2, +4... and winner -1, -2...; if the
-   loser then wins a frame his counter drops by W and the opponent's
-   rises by L. Bo5 +3/-2, Bo7 +4/-3, Bo9 +5/-4, any odd n. This is
-   exactly the checkout net for that player (previous pending is a
-   separate checkout line). Normal Frames: counter = frames lost (+1
-   per lost frame). Single Frame: loser +1, winner 0. Doubles: every
-   player has his own full counter, same formula, no split.
-   pendingN previews a not-yet-applied Next frame choice:
-   undefined/null = current match type, 0 = Normal Frames (blank box),
-   odd n = Best of n. Undo / correct / changing Best-of all recalculate
-   instantly because the counter is derived from the score. */
-/* Singles "both half each" billing halves the Best-of net at checkout,
-   so the live counter halves too — counter always equals checkout net.
-   Doubles always full counter per player; Normal Frames never halved. */
+/* LOCKED FRAME COUNTER — strict lock rule (user).
+   m.type / m.n is the type for the NEXT frame only. Every completed
+   frame in m.log carries its own type, Best-of n, ball, rate and the
+   counter deltas counted at the time it was played (deltaA / deltaB).
+   Frame counter = sum of those locked deltas, forever. Changing the
+   Best-of number (or blank = Normal) in the Next frame popup NEVER
+   recalculates counted frames and never changes the displayed totals;
+   it only sets the next frame's delta, added when that frame is
+   played: Best of 25 next frame loser +13, winner -12 on top of the
+   locked total (e.g. Bo15 at 1-1 locks each player at +1; change to
+   Bo25 and Hassan loses: Hassan +1+13=+14, Mushtaq +1-12=-11).
+   Normal / Single next frame: loser +1, winner 0. Doubles: every
+   player gets the full locked delta, no split. Singles "both half
+   each" billing halves a Best-of delta at the time the frame is
+   counted, and that halved delta is what locks. */
+function frameTypeLabel(type,n){
+  if(type==="normal") return "Normal Frames";
+  if(type==="bo") return Number(n)===1?"Single Frame":"Best of "+(Number(n)||1);
+  return "Century";
+}
+function nextFrameType(m,pendingN){
+  if(pendingN===0) return {type:"normal",n:0,label:"Normal Frames"};
+  if(pendingN!=null&&Number(pendingN)>0)
+    return {type:"bo",n:Number(pendingN),label:frameTypeLabel("bo",pendingN)};
+  return {type:m.type,n:m.type==="bo"?(Number(m.n)||1):0,
+    label:frameTypeLabel(m.type,m.n)};
+}
+function splitFactorFor(type,m,settings){
+  var st=settings||(typeof S!=="undefined"?S.settings:null);
+  if(type!=="bo") return 1;
+  if(((m&&m.teamA)||[]).length>1||((m&&m.teamB)||[]).length>1) return 1;
+  return st&&st.billingRule==="split"?0.5:1;
+}
 function frameCounterSplitFactor(m,pendingN){
-  if(pendingN===0||(pendingN==null&&m.type==="normal")) return 1;
-  if((m.teamA||[]).length>1||(m.teamB||[]).length>1) return 1;
-  return (typeof S!=="undefined"&&S.settings&&S.settings.billingRule==="split")?0.5:1;
+  return splitFactorFor(nextFrameType(m,pendingN).type,m);
 }
-function frameCounterValue(m,side,pendingN){
-  var won=side==="A"?(Number(m.scoreA)||0):(Number(m.scoreB)||0);
-  var lost=side==="A"?(Number(m.scoreB)||0):(Number(m.scoreA)||0);
-  if(pendingN===0||(pendingN==null&&m.type==="normal")) return lost;
-  var n=pendingN!=null?pendingN:m.n;
-  return bestOfNet(n,won,lost)*frameCounterSplitFactor(m,pendingN);
+function lockedDeltas(type,n,side,sf){
+  var r=type==="bo"?bestOfRates(n):{lost:1,won:0};
+  sf=sf==null?1:sf;
+  var loserDelta=r.lost*sf, winnerDelta=-r.won*sf;
+  return side==="A"?{a:winnerDelta,b:loserDelta}:{a:loserDelta,b:winnerDelta};
 }
-function frameCounterMode(m,pendingN){
-  if(pendingN===0||(pendingN==null&&m.type==="normal")) return {kind:"normal",label:"Normal Frames"};
-  var n=pendingN!=null?pendingN:m.n;
-  return {kind:"bo",n:n,label:n===1?"Single Frame":"Best of "+n};
+/* Preview only: what the NEXT frame will add/deduct. Showing this
+   never changes the locked totals. */
+function nextFrameDeltas(m,pendingN){
+  var t=nextFrameType(m,pendingN), sf=splitFactorFor(t.type,m);
+  var r=t.type==="bo"?bestOfRates(t.n):{lost:1,won:0};
+  return {type:t.type,n:t.n,label:t.label,loser:r.lost*sf,
+    winner:r.won*sf,split:sf};
 }
 function frameCounterText(v){
   v=Number(v)||0;
   return (v>0?"+":v<0?"-":"")+fmtFrames(Math.abs(v));
 }
-function frameCounterPillHTML(m,side,pendingN){
-  var v=frameCounterValue(m,side,pendingN);
-  var cls=v>0?"pos":v<0?"neg":"zero";
-  var word=v>0?"to pay":v<0?"advance":"";
-  return '<span class="frame-counter '+cls+'" aria-label="Frame counter '+
-    esc(frameCounterText(v))+(word?" "+word:"")+'">Frame counter '+
-    '<span class="fc-val">'+esc(frameCounterText(v))+'</span>'+
-    (word?' <span aria-hidden="true">· '+word+'</span>':"")+'</span>';
-}
-function frameCountersPanelHTML(m,pendingN){
-  if(!isFrameMatch(m)) return "";
-  var mode=frameCounterMode(m,pendingN);
-  var current=frameCounterMode(m,null);
-  var preview=pendingN!=null&&mode.label!==current.label;
-  var rule;
-  if(mode.kind==="normal")
-    rule="Counter follows the loser: each frame lost <strong>+1</strong>. "+
-      "Frame counter = frames lost — same as checkout.";
-  else if(mode.n===1){
-    var sf1=frameCounterSplitFactor(m,pendingN);
-    rule="Counter follows the loser: loser <strong>+"+fmtFrames(sf1)+
-      "</strong>, winner <strong>0</strong>"+(sf1!==1?" (both half each)":"")+
-      " — same as checkout.";
-  }else{
-    var r=bestOfRates(mode.n), sf=frameCounterSplitFactor(m,pendingN);
-    rule="Counter follows the loser: each frame lost <strong>+"+fmtFrames(r.lost*sf)+
-      "</strong>, each frame won <strong>-"+fmtFrames(r.won*sf)+"</strong>"+
-      (sf!==1?" (both half each)":"")+". "+
-      "Cumulative after every frame — same as checkout net.";
-  }
-  var boxes=[];
-  [["A",m.teamA],["B",m.teamB]].forEach(function(pair){
-    (pair[1]||[]).forEach(function(pid){
-      boxes.push('<div class="counter-player"><div class="cp-name">'+esc(playerName(pid))+
-        '</div>'+frameCounterPillHTML(m,pair[0],pendingN)+'</div>');
-    });
-  });
-  return '<div class="counter-panel"><div class="cp-title">Frame counter · '+esc(mode.label)+
-    (preview?' <span class="muted small">(preview — applies on Keep / Checkout)</span>':"")+
-    '</div><div class="cp-rule small muted">'+rule+'</div>'+
-    '<div class="counter-grid">'+boxes.join("")+'</div></div>';
-}
-function matchLabel(m){
-  if(m.type==="century") return isMultiCentury(m)?"Century \u00b7 Target "+m.target:"Century / Time";
-  if(m.type==="normal") return "Normal Frames";
-  if(m.n===1) return "Single Frame";
-  return "Best of "+m.n;
-}
 function isFrameMatch(m){ return m.type==="bo"||m.type==="normal"; }
-/* Per-frame ball type: each completed frame keeps its own ball + locked rate.
-   Old saved matches have log entries as plain "A"/"B" strings — those use the
-   match ball/rate. m.ball/m.rate mirror the NEXT frame type for old code. */
+/* Per-frame ball type: each completed frame keeps its own ball + locked
+   rate, and now also its own match type / Best-of n / locked deltas.
+   Old saved matches have log entries as plain "A"/"B" strings or
+   without deltas — those lock under the current match type (the
+   baseline they were counted with). m.ball/m.rate mirror the NEXT
+   frame type for old code. */
 function currentBall(m){ return Number(m.nextBall!=null?m.nextBall:(m.ball!=null?m.ball:15))||15; }
 function currentRate(m){
   if(m.nextRate!=null) return Number(m.nextRate)||0;
@@ -1415,21 +1394,176 @@ function logBall(m,e){ return (e&&typeof e==="object"&&e.ball!=null)?Number(e.ba
   :(m.firstBall!=null?Number(m.firstBall):Number(m.ball!=null?m.ball:15)); }
 function logRate(m,e){ return (e&&typeof e==="object"&&e.rate!=null)?Number(e.rate)
   :(m.firstRate!=null?Number(m.firstRate):Number(m.rate!=null?m.rate:currentRate(m))); }
-function frameEntries(m){
+function enrichFrameEntry(m,e,settings){
+  var side=logSide(e);
+  var type=(e&&typeof e==="object"&&(e.type==="bo"||e.type==="normal"))?e.type:m.type;
+  var n=type==="bo"
+    ?((e&&typeof e==="object"&&Number(e.n)>0)?Number(e.n):(Number(m.n)||1)):0;
+  var d;
+  if(e&&typeof e==="object"&&e.deltaA!=null&&e.deltaB!=null&&
+     isFinite(Number(e.deltaA))&&isFinite(Number(e.deltaB)))
+    d={a:Number(e.deltaA),b:Number(e.deltaB)};
+  else d=lockedDeltas(type,n,side,splitFactorFor(type,m,settings));
+  return {side:side,ball:logBall(m,e),rate:logRate(m,e),type:type,n:n,
+    deltaA:d.a,deltaB:d.b};
+}
+function frameEntries(m,settings){
   var entries=(m.log||[]).map(function(e){
-    return {side:logSide(e),ball:logBall(m,e),rate:logRate(m,e)};
+    return enrichFrameEntry(m,e,settings);
   }).filter(function(e){ return e.side==="A"||e.side==="B"; });
-  /* Reconcile with the final score (old / imported data safety). */
+  /* Reconcile with the final score (old / imported data safety).
+     Synthesised frames lock under the current match type. */
   ["A","B"].forEach(function(side){
     var want=side==="A"?(Number(m.scoreA)||0):(Number(m.scoreB)||0);
     var have=entries.filter(function(e){return e.side===side;}).length;
-    while(have<want){ entries.push({side:side,ball:logBall(m,side),rate:logRate(m,side)}); have++; }
+    while(have<want){
+      entries.push(enrichFrameEntry(m,
+        {side:side,ball:logBall(m,side),rate:logRate(m,side)},settings));
+      have++;
+    }
     while(have>want){
-      for(var i=entries.length-1;i>=0;i--) if(entries[i].side===side){ entries.splice(i,1); break; }
+      for(var i=entries.length-1;i>=0;i--)
+        if(entries[i].side===side){ entries.splice(i,1); break; }
       have--;
     }
   });
   return entries;
+}
+function rawLockedEntry(e){
+  return {side:e.side,ball:e.ball,rate:e.rate,type:e.type,n:e.n,
+    deltaA:e.deltaA,deltaB:e.deltaB};
+}
+/* Stamp every counted frame with its locked type/deltas in the saved
+   log, so no later type change can ever recalculate them. */
+function lockExistingFrames(m,settings){
+  if(!m||!isFrameMatch(m)) return m?m.log:[];
+  m.log=frameEntries(m,settings).map(rawLockedEntry);
+  return m.log;
+}
+/* Counted frames grouped by the type they were locked under, in the
+   order first played: e.g. Best of 15 segment, then Best of 25. */
+function lockedSegments(m){
+  var segs=[], byKey={};
+  frameEntries(m).forEach(function(e){
+    var key=e.type+"|"+e.n, seg=byKey[key];
+    if(!seg){
+      seg={type:e.type,n:e.n,label:frameTypeLabel(e.type,e.n),entries:[],
+        wonA:0,wonB:0,netA:0,netB:0};
+      byKey[key]=seg; segs.push(seg);
+    }
+    seg.entries.push(e);
+    if(e.side==="A") seg.wonA++; else seg.wonB++;
+    seg.netA+=e.deltaA; seg.netB+=e.deltaB;
+  });
+  segs.forEach(function(seg){
+    seg.averageRate=seg.entries.length
+      ?Math.round(entriesAmount(seg.entries)/seg.entries.length):currentRate(m);
+    seg.counts=ballCountText(seg.entries);
+    seg.mixed=isMixedBalls(seg.entries);
+    if(seg.type==="normal"){
+      /* Normal segment: each lost frame at its own ball rate. */
+      seg.amountA=entriesAmount(seg.entries.filter(function(e){return e.side==="B";}));
+      seg.amountB=entriesAmount(seg.entries.filter(function(e){return e.side==="A";}));
+    }else{
+      seg.amountA=Math.round(seg.netA*seg.averageRate);
+      seg.amountB=Math.round(seg.netB*seg.averageRate);
+    }
+    seg.netA=Math.round(seg.netA*100)/100;
+    seg.netB=Math.round(seg.netB*100)/100;
+  });
+  return segs;
+}
+function lockedTotals(m){
+  var segs=lockedSegments(m), t={segments:segs,netA:0,netB:0,amountA:0,amountB:0};
+  segs.forEach(function(seg){
+    t.netA+=seg.netA; t.netB+=seg.netB;
+    t.amountA+=seg.amountA; t.amountB+=seg.amountB;
+  });
+  t.netA=Math.round(t.netA*100)/100; t.netB=Math.round(t.netB*100)/100;
+  return t;
+}
+function segmentCalcText(seg,side){
+  var won=side==="A"?seg.wonA:seg.wonB, lost=side==="A"?seg.wonB:seg.wonA;
+  var net=side==="A"?seg.netA:seg.netB;
+  var r=seg.type==="bo"?bestOfRates(seg.n):{lost:1,won:0};
+  var rawNet=lost*r.lost-won*r.won;
+  return seg.label+" locked: "+lost+" lost x"+fmtFrames(r.lost)+" - "+won+
+    " won x"+fmtFrames(r.won)+" = "+frameCounterText(net)+
+    " frame"+(Math.abs(net)===1?"":"s")+
+    (Math.abs(rawNet-net)>0.001?" (half each)":"");
+}
+/* Calculation line with locked segments, e.g.
+   "Best of 15 locked: 1 lost x8 - 1 won x7 = +1 frame ·
+    Best of 25 locked: 1 lost x13 - 0 won x12 = +13 frames
+    = Total +14 frames". */
+function lockedCalcText(m,side){
+  var segs=lockedSegments(m);
+  if(!segs.length) return "No frames counted yet = 0 frames";
+  var parts=segs.map(function(seg){ return segmentCalcText(seg,side); });
+  if(segs.length===1) return parts[0];
+  var total=side==="A"?lockedTotals(m).netA:lockedTotals(m).netB;
+  return parts.join(" \u00b7 ")+" = Total "+frameCounterText(total)+
+    " frame"+(Math.abs(total)===1?"":"s");
+}
+/* Counter = locked sum ONLY. pendingN (a Best-of being typed in the
+   Next frame popup) is accepted for the preview text and must never
+   change this value. */
+function frameCounterValue(m,side,pendingN){
+  var t=lockedTotals(m);
+  return side==="A"?t.netA:t.netB;
+}
+function frameCounterMode(m,pendingN){
+  var t=nextFrameType(m,pendingN);
+  return {kind:t.type==="normal"?"normal":"bo",type:t.type,n:t.n,label:t.label};
+}
+function frameCounterPillHTML(m,side,pendingN){
+  var v=frameCounterValue(m,side,pendingN);
+  var cls=v>0?"pos":v<0?"neg":"zero";
+  var word=v>0?"to pay":v<0?"advance":"";
+  return '<span class="frame-counter '+cls+'" aria-label="Frame counter '+
+    esc(frameCounterText(v))+(word?" "+word:"")+'">Frame counter '+
+    '<span class="fc-val">'+esc(frameCounterText(v))+'</span>'+
+    (word?' <span aria-hidden="true">\u00b7 '+word+'</span>':"")+'</span>';
+}
+function frameCountersPanelHTML(m,pendingN){
+  if(!isFrameMatch(m)) return "";
+  var totals=lockedTotals(m), next=nextFrameDeltas(m,pendingN);
+  var segText=totals.segments.length
+    ?totals.segments.map(function(seg){
+        return seg.label+" locked ("+teamNames(m.teamA)+" "+
+          frameCounterText(seg.netA)+" \u00b7 "+teamNames(m.teamB)+" "+
+          frameCounterText(seg.netB)+")";
+      }).join(" \u00b7 ")
+    :"No frames counted yet";
+  var rule="<strong>Counted frames are LOCKED</strong> \u2014 changing Best of "+
+    "never recalculates them and does not change these totals. "+
+    esc(segText)+".";
+  var preview="<strong>Next frame preview ("+esc(next.label)+"):</strong> "+
+    "loser <strong>+"+fmtFrames(next.loser)+"</strong>, winner <strong>"+
+    (next.winner>0?"-"+fmtFrames(next.winner):"0")+"</strong>"+
+    (next.split!==1?" (both half each)":"")+
+    " \u2014 added to the locked total only when that frame is played.";
+  var boxes=[];
+  [["A",m.teamA],["B",m.teamB]].forEach(function(pair){
+    (pair[1]||[]).forEach(function(pid){
+      boxes.push('<div class="counter-player"><div class="cp-name">'+esc(playerName(pid))+
+        '</div>'+frameCounterPillHTML(m,pair[0],pendingN)+'</div>');
+    });
+  });
+  return '<div class="counter-panel"><div class="cp-title">Frame counter \u00b7 locked total</div>'+
+    '<div class="cp-rule small muted">'+rule+'<br>'+preview+'</div>'+
+    '<div class="counter-grid">'+boxes.join("")+'</div></div>';
+}
+function matchLabel(m){
+  if(m.type==="century") return isMultiCentury(m)?"Century \u00b7 Target "+m.target:"Century / Time";
+  if(!isFrameMatch(m)) return frameTypeLabel(m.type,m.n);
+  var cur=frameTypeLabel(m.type,m.n), segs=lockedSegments(m);
+  if(!segs.length) return cur;
+  var labels=segs.map(function(seg){ return seg.label; });
+  if(segs.length===1&&labels[0]===cur) return cur;
+  var out=labels.join(" + ")+" locked";
+  if(labels[labels.length-1]!==cur) out+=" \u00b7 next "+cur;
+  return out;
 }
 function ballCountText(entries){
   var counts={};
@@ -1539,13 +1673,24 @@ function matchSoFar(m){
     }
     return rs(mins*m.centuryRate)+" ("+mins+" min)";
   }
-  if(m.type==="normal"){
-    return "Each player pays frames he lost · "+teamNames(m.teamA)+" Lost "+m.scoreB+
+  var totals=lockedTotals(m);
+  var hasBo=totals.segments.some(function(seg){ return seg.type==="bo"; });
+  if(m.type==="normal"&&!hasBo){
+    return "Each player pays frames he lost \u00b7 "+teamNames(m.teamA)+" Lost "+m.scoreB+
       ", "+teamNames(m.teamB)+" Lost "+m.scoreA;
   }
-  var need=Math.ceil(m.n/2);
-  var lead=Math.max(m.scoreA,m.scoreB);
-  return "First to "+need+" frames wins"+(lead?" · leading: "+(m.scoreA>m.scoreB?teamNames(m.teamA):m.scoreB>m.scoreA?teamNames(m.teamB):"level"):"");
+  var lockedText="Locked counter: "+teamNames(m.teamA)+" "+
+    frameCounterText(totals.netA)+" \u00b7 "+teamNames(m.teamB)+" "+
+    frameCounterText(totals.netB);
+  if(m.type==="bo"&&m.n>1){
+    var need=Math.ceil(m.n/2);
+    var lead=Math.max(m.scoreA,m.scoreB);
+    return "First to "+need+" frames wins"+
+      (lead?" \u00b7 leading: "+(m.scoreA>m.scoreB?teamNames(m.teamA)
+        :m.scoreB>m.scoreA?teamNames(m.teamB):"level"):"")+
+      " \u00b7 "+lockedText+" \u00b7 next frame "+frameTypeLabel(m.type,m.n);
+  }
+  return lockedText+" \u00b7 next frame "+frameTypeLabel(m.type,m.n);
 }
 function viewTables(){
   var html='<h2 class="section-title">Live Tables <span class="muted small">— tap a free table to start a match</span></h2>';
@@ -2156,7 +2301,7 @@ function startRuleHTML(s){
     return "Normal Frames rule: play <strong>any number of frames</strong>. At checkout <strong>each player pays for the frames he lost</strong>, "+
       "each lost frame at <strong>its own ball rate</strong>. The first frame is "+s.ball+" Ball ("+rs(rate)+"); after every frame a popup asks "+
       "whether the next frame is 6, 10 or 15 Ball. Example: score 4-3 — the 4-frame player pays 3 frames, the 3-frame player pays 4 frames. "+
-      "<strong>Live Frame counter follows the loser: +1 for each frame lost</strong> (winner counter only rises on frames he himself loses). No winner advance is added."+(s.doubles?" In doubles, <strong>each player pays the full fee for every frame his team lost</strong> (no split).":"");
+      "<strong>Live Frame counter follows the loser: +1 for each frame lost</strong> (winner counter only rises on frames he himself loses). No winner advance is added. <strong>Counted frames LOCK</strong> at +1 / 0 \u2014 if Best of is chosen later in the Next frame popup, it applies only to frames played after that; past Normal frames never recalculate."+(s.doubles?" In doubles, <strong>each player pays the full fee for every frame his team lost</strong> (no split).":"");
   if(s.n!==1&&!validBestOf(s.bestOfRaw==null?s.n:s.bestOfRaw))
     return "<strong>Enter odd number (3, 5, 7, 9...)</strong> in the Best of box, "+
       "or <strong>leave it blank for Normal Frames</strong>. "+
@@ -2166,7 +2311,7 @@ function startRuleHTML(s){
     ", each frame won -"+fmtFrames(r.won)+"</strong>. Net frames = frames lost x"+fmtFrames(r.lost)+
     " - frames won x"+fmtFrames(r.won)+", and <strong>every frame counts</strong>, even past the winning score. "+
     (s.n===3?"Example: 0-4 — loser 4 lost x2 = <strong>+8 frames to pay</strong>, winner 4 won x1 = <strong>-4 frames advance</strong>. At 2-1 the winner nets 0 and the loser +3. ":"")+
-    "<strong>Live Frame counter follows the loser</strong> after every frame (loser +"+fmtFrames(r.lost)+", winner -"+fmtFrames(r.won)+"), cumulative — the counter is the checkout net. Positive counter = pay, negative = advance, zero = settled for the match fee. <strong>Won shows only in advance; otherwise Lost.</strong> The first frame is "+s.ball+" Ball ("+rs(rate)+
+    "<strong>Live Frame counter follows the loser</strong> after every frame (loser +"+fmtFrames(r.lost)+", winner -"+fmtFrames(r.won)+"), cumulative \u2014 the counter is the checkout net. <strong>Counted frames LOCK forever:</strong> changing Best of in the Next frame popup (for example Best of 15 to Best of 25) never recalculates past frames and never changes the counter totals; the next frame simply adds loser +13 / winner -12 on top of the locked total. Positive counter = pay, negative = advance, zero = settled for the match fee. <strong>Won shows only in advance; otherwise Lost.</strong> The first frame is "+s.ball+" Ball ("+rs(rate)+
     "); after every frame a popup asks whether the next frame is 6, 10 or 15 Ball. If ball types are mixed, net frames are valued at the <strong>average rate</strong> of the frames played."+
     (s.doubles?" In doubles, <strong>each player gets the full same net calculation</strong> (no split).":
       S.settings.billingRule==="split"?" Billing rule is set to both half each, so each net is halved.":"");
@@ -2379,7 +2524,8 @@ function doStartMatch(){
 function matchById(id){ for(var i=0;i<S.matches.length;i++) if(S.matches[i].id===id) return S.matches[i]; return null; }
 function frameHistoryText(m){
   return frameEntries(m).map(function(e,i){
-    return (i+1)+". "+(e.side==="A"?teamNames(m.teamA):teamNames(m.teamB))+" ("+e.ball+" Ball)";
+    return (i+1)+". "+(e.side==="A"?teamNames(m.teamA):teamNames(m.teamB))+
+      " ("+e.ball+" Ball, "+frameTypeLabel(e.type,e.n)+" locked)";
   }).join(" · ");
 }
 function nextFrameBar(m){
@@ -2453,53 +2599,37 @@ function openMatch(id){
     body='<div class="card" style="text-align:center;margin-top:14px"><div class="muted small">Bill so far</div>'+
       '<div class="big" style="font-size:36px">'+rs(mins*m.centuryRate)+'</div>'+
       '<div class="muted small">'+mins+' min × '+rs(m.centuryRate)+'/min · '+esc(teamNames(m.teamA))+' vs '+esc(teamNames(m.teamB))+'</div></div>';
-  }else if(m.type==="normal"){
-    var entriesN=frameEntries(m);
-    var lostAmtA=entriesAmount(entriesN.filter(function(e){return e.side==="B";}));
-    var lostAmtB=entriesAmount(entriesN.filter(function(e){return e.side==="A";}));
-    body='<p class="muted small" style="margin:12px 0 0">Tap the player who won the frame. Play any number of frames — there is no winning target. '+
-      'At checkout <strong>each player pays for the frames he lost</strong>, each lost frame at its own ball rate. '+
-      'After each frame, choose 6, 10 or 15 Ball for the next frame. '+
-      'Scores can be added, undone or corrected right up to checkout — frames are posted to accounts only once, at checkout, from the final score.</p>'+
-      nextFrameBar(m)+
-      '<div class="small" style="margin-top:8px"><strong>Current score: '+esc(teamNames(m.teamA))+' '+m.scoreA+' - '+m.scoreB+' '+esc(teamNames(m.teamB))+'</strong></div>'+
-      '<div class="small" style="margin-top:4px">'+esc(teamNames(m.teamA))+' lost '+m.scoreB+' frame'+(m.scoreB===1?"":"s")+' ('+rs(lostAmtA)+(m.teamA.length>1?" each player":"")+') · '+
-      esc(teamNames(m.teamB))+' lost '+m.scoreA+' frame'+(m.scoreA===1?"":"s")+' ('+rs(lostAmtB)+(m.teamB.length>1?" each player":"")+')</div>'+
-      frameCountersPanelHTML(m)+
-      '<div class="scorebtns">'+
-      '<button class="scorebtn" data-action="frame-won" data-id="'+m.id+'" data-side="A">'+
-        esc(teamNames(m.teamA))+'<span class="s">'+m.scoreA+'</span>'+frameCounterPillHTML(m,"A")+
-        (m.teamA.length>1?'<div class="small muted">(each player)</div>':"")+
-        '<br><small>Won the frame — tap to add</small></button>'+
-      '<button class="scorebtn" data-action="frame-won" data-id="'+m.id+'" data-side="B">'+
-        esc(teamNames(m.teamB))+'<span class="s">'+m.scoreB+'</span>'+frameCounterPillHTML(m,"B")+
-        (m.teamB.length>1?'<div class="small muted">(each player)</div>':"")+
-        '<br><small>Won the frame — tap to add</small></button></div>'+
-      '<div class="btnrow" style="margin-top:0"><button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="A" '+(m.scoreA<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamA))+'</button>'+
-      '<button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="B" '+(m.scoreB<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamB))+'</button></div>'+
-      (m.log.length?'<p class="small muted">Frame history: '+esc(frameHistoryText(m))+'</p>':"");
-  }else{
-    var need=Math.ceil(m.n/2);
-    body='<p class="muted small" style="margin:12px 0 0">Tap the player who won the frame. First to '+need+' frames wins the match. '+
-      'Scores can be added, undone or corrected right up to checkout — frames are posted to accounts only once, at checkout, from the final score.'+
+  }else if(isFrameMatch(m)){
+    var nextD=nextFrameDeltas(m,null);
+    body='<p class="muted small" style="margin:12px 0 0">Tap the player who won the frame. '+
+      (m.type==="bo"&&m.n>1
+        ?'First to '+Math.ceil(m.n/2)+' frames wins the match. '
+        :m.type==="bo"?'Single Frame: loser +1, winner 0. '
+        :'Play any number of frames \u2014 there is no winning target. ')+
+      '<strong>Counted frames are LOCKED</strong> at the Best-of / Normal rate they were played at and never recalculate. '+
+      'Changing Best of in the Next frame popup changes only the next frame '+
+      '(next: <strong>'+esc(nextD.label)+', loser +'+fmtFrames(nextD.loser)+
+      ', winner '+(nextD.winner>0?"-"+fmtFrames(nextD.winner):"0")+'</strong>), '+
+      'added to the locked total when that frame is played. '+
+      'Scores can be added, undone or corrected right up to checkout \u2014 frames are posted to accounts only once, at checkout, from the locked total.'+
       (finished?" <strong>Winning score reached.</strong> You can still add or correct frames, or check out now.":"")+'</p>'+
       nextFrameBar(m)+
       '<div class="small" style="margin-top:8px"><strong>Current score: '+esc(teamNames(m.teamA))+' '+m.scoreA+' - '+m.scoreB+' '+esc(teamNames(m.teamB))+'</strong></div>'+
-      '<div class="small" style="margin-top:4px">Per-frame so far — '+esc(teamNames(m.teamA))+': '+
-        esc(bestOfCalcText(m.n,m.scoreA,m.scoreB))+' · '+esc(teamNames(m.teamB))+': '+
-        esc(bestOfCalcText(m.n,m.scoreB,m.scoreA))+'</div>'+
+      '<div class="small" style="margin-top:4px">Locked calculation \u2014 '+esc(teamNames(m.teamA))+': '+
+        esc(lockedCalcText(m,"A"))+' \u00b7 '+esc(teamNames(m.teamB))+': '+
+        esc(lockedCalcText(m,"B"))+'</div>'+
       frameCountersPanelHTML(m)+
       '<div class="scorebtns">'+
       '<button class="scorebtn" data-action="frame-won" data-id="'+m.id+'" data-side="A">'+
         esc(teamNames(m.teamA))+'<span class="s">'+m.scoreA+'</span>'+frameCounterPillHTML(m,"A")+
         (m.teamA.length>1?'<div class="small muted">(each player)</div>':"")+
-        '<br><small>Won the frame — tap to add</small></button>'+
+        '<br><small>Won the frame \u2014 tap to add</small></button>'+
       '<button class="scorebtn" data-action="frame-won" data-id="'+m.id+'" data-side="B">'+
         esc(teamNames(m.teamB))+'<span class="s">'+m.scoreB+'</span>'+frameCounterPillHTML(m,"B")+
         (m.teamB.length>1?'<div class="small muted">(each player)</div>':"")+
-        '<br><small>Won the frame — tap to add</small></button></div>'+
-      '<div class="btnrow" style="margin-top:0"><button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="A" '+(m.scoreA<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamA))+'</button>'+
-      '<button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="B" '+(m.scoreB<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamB))+'</button></div>'+
+        '<br><small>Won the frame \u2014 tap to add</small></button></div>'+
+      '<div class="btnrow" style="margin-top:0"><button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="A" '+(m.scoreA<=0?"disabled":"")+'>\u22121 correct '+esc(teamNames(m.teamA))+'</button>'+
+      '<button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="B" '+(m.scoreB<=0?"disabled":"")+'>\u22121 correct '+esc(teamNames(m.teamB))+'</button></div>'+
       (m.log.length?'<p class="small muted">Frame history: '+esc(frameHistoryText(m))+'</p>':"");
   }
   if(m.canteen.length){
@@ -2546,37 +2676,53 @@ function popupHead(title,sub,id){
     '</div><button class="iconbtn close" data-action="next-keep" data-id="'+id+'" aria-label="Close">\u2715</button></div>';
 }
 /* Best of editor in the Next frame popup, shown clearly ABOVE the
-   ball buttons (no scrolling) for frame matches: Normal Frames and
-   Best-of (not Century, not Single Frame). The box is ALWAYS BLANK
-   when the popup opens; the current match type is shown as helper
-   text beside it (e.g. "Current: Best of 5"). Blank rule here too:
-   blank = Normal Frames. The pending choice applies together with
-   the ball choice on Keep / ball tap, and before checkout on
-   Finish / Checkout. Odd 3+ = Best of that number, charged strictly
-   per-frame; even/invalid is rejected and blocks the choice. */
+   ball buttons (no scrolling) for frame matches (Normal, Best-of and
+   Single Frame). The box is ALWAYS BLANK when the popup opens.
+   STRICT LOCK: typing / changing this box NEVER changes the locked
+   counter totals on screen — it only previews the NEXT frame's
+   add/deduct. Blank = Normal Frames for the next frame only
+   (loser +1, winner 0); odd 3+ = Best of that number for the next
+   frame only (loser +L, winner -W); even/invalid is rejected and
+   blocks the choice. The pending choice applies together with the
+   ball choice on Keep / ball tap, and before checkout on
+   Finish / Checkout — as the next-frame type only. */
 function nextBestOfRuleText(m,value){
-  if(bestOfBlank(value))
-    return "Blank = Normal Frames: each player pays for the frames he lost.";
+  var totals=lockedTotals(m);
+  var locked=" Locked total stays "+teamNames(m.teamA)+" "+
+    frameCounterText(totals.netA)+" \u00b7 "+teamNames(m.teamB)+" "+
+    frameCounterText(totals.netB)+" \u2014 counted frames never recalculate.";
+  if(bestOfBlank(value)){
+    var nd=nextFrameDeltas(m,0);
+    return "Blank = Normal Frames for the NEXT frame only: loser +"+
+      fmtFrames(nd.loser)+", winner 0, added to the locked total when "+
+      "that frame is played."+locked;
+  }
   var n=validBestOf(value);
   if(!n) return "";
-  var r=bestOfRates(n);
-  return "Best of "+n+": frame lost +"+fmtFrames(r.lost)+
-    ", frame won -"+fmtFrames(r.won)+" \u00b7 first to "+Math.ceil(n/2)+".";
+  var d=nextFrameDeltas(m,n);
+  return "Best of "+n+" for the NEXT frame only: loser +"+fmtFrames(d.loser)+
+    ", winner -"+fmtFrames(d.winner)+" \u00b7 first to "+Math.ceil(n/2)+
+    ", added to the locked total when that frame is played."+locked;
 }
 function bestOfEditHTML(m){
-  if(m.type==="century"||(m.type==="bo"&&m.n===1)) return "";
-  if(m.type!=="bo"&&m.type!=="normal") return "";
-  var value=""; /* box opens BLANK every time; current type is helper text */
+  if(!isFrameMatch(m)) return "";
+  var totals=lockedTotals(m);
+  var keepHint=(m.type==="bo"&&m.n>1)
+    ?" To keep <strong>Best of "+m.n+"</strong> for the next frame, type <strong>"+m.n+"</strong>."
+    :"";
   return '<div style="margin-top:14px">'+
     '<div class="bestof-edit"><span class="bestof-chip" id="nf-bestof-chip">'+
     '<span class="bestof-label">Best of</span>'+
     '<input type="text" id="nf-bestof" data-id="'+m.id+'" inputmode="numeric" pattern="[0-9]*" '+
       'autocomplete="off" value="" placeholder="Odd no." '+
-      'aria-label="Best of how many frames, odd number 3, 5, 7, 9. Leave blank for Normal Frames"></span>'+
-    '<span class="small">Current: <strong>'+esc(matchLabel(m))+'</strong> — '+
-    '<strong>Blank = Normal Frames</strong></span></div>'+
+      'aria-label="Best of how many frames for the next frame only, odd number 3, 5, 7, 9. Leave blank for Normal Frames next frame. Counted frames stay locked."></span>'+
+    '<span class="small">Next frame type now: <strong>'+esc(frameTypeLabel(m.type,m.n))+
+    '</strong> \u00b7 counted frames <strong>LOCKED</strong> ('+
+    esc(teamNames(m.teamA))+' '+frameCounterText(totals.netA)+' \u00b7 '+
+    esc(teamNames(m.teamB))+' '+frameCounterText(totals.netB)+') \u2014 '+
+    '<strong>Blank = Normal Frames next frame only</strong>'+keepHint+'</span></div>'+
     '<div class="small muted" id="nf-bestof-rule" style="margin-top:7px">'+
-      esc(nextBestOfRuleText(m,value))+
+      esc(nextBestOfRuleText(m,""))+
       ' Applies on Keep, ball choice or Finish / Checkout.</div>'+
     '<div id="nf-bestof-err" class="small" style="color:var(--red);margin-top:7px"></div></div>';
 }
@@ -2587,7 +2733,7 @@ function onNextBestOfInput(el){
   var chip=document.getElementById("nf-bestof-chip");
   if(chip) chip.classList.toggle("sel",!!n);
   if(!blank&&!n){
-    if(errEl) errEl.textContent="Enter odd number (3, 5, 7, 9...), or leave blank for Normal Frames.";
+    if(errEl) errEl.textContent="Enter odd number (3, 5, 7, 9...), or leave blank for Normal Frames next frame. Locked totals do not change.";
     return;
   }
   if(errEl) errEl.textContent="";
@@ -2596,70 +2742,66 @@ function onNextBestOfInput(el){
     " Applies on Keep, ball choice or Finish / Checkout.";
   var winEl=document.getElementById("nf-win-formula");
   if(winEl) winEl.innerHTML=winningFormulaHTML(m,blank?0:n);
-  /* Live frame counter preview follows the box: blank = Normal Frames
-     counters, odd number = Best-of counters with the new L/W. */
+  /* Preview only: locked totals in the panel stay exactly the same;
+     only the next-frame add/deduct line follows the box. */
   var counterEl=document.getElementById("nf-frame-counters");
   if(counterEl) counterEl.innerHTML=frameCountersPanelHTML(m,blank?0:n);
 }
-/* Apply the pending Next frame Best of choice to the match.
-   Blank converts to Normal Frames; odd 3+ converts/changes Best-of.
+/* Apply the pending Next frame Best of choice as the NEXT frame type
+   only. Counted frames are stamped locked first and never change.
+   Blank = Normal next frame; odd 3+ = Best of that number next frame.
    Returns false (and shows the error) for even/invalid numbers. */
 function applyNextBestOf(m,value){
-  if(!m||m.type==="century"||(m.type==="bo"&&m.n===1)) return true;
+  if(!m||!isFrameMatch(m)) return true;
+  lockExistingFrames(m); /* counted frames lock forever before any change */
   if(bestOfBlank(value)){
     if(m.type!=="normal"){
       m.type="normal"; m.n=0; m.custom=null;
       m.status="playing"; m.winnerSide=null;
-      save(); render();
     }
+    save(); render();
     return true;
   }
   var n=validBestOf(value);
   if(!n){
     var errEl=document.getElementById("nf-bestof-err");
-    if(errEl) errEl.textContent="Enter odd number (3, 5, 7, 9...), or leave blank for Normal Frames.";
+    if(errEl) errEl.textContent="Enter odd number (3, 5, 7, 9...), or leave blank for Normal Frames next frame. Locked totals do not change.";
     var boEl=document.getElementById("nf-bestof");
     if(boEl) boEl.focus();
     return false;
   }
   if(m.type!=="bo"||m.n!==n){
     m.type="bo"; m.n=n; m.custom=null; updateMatchStatus(m);
-    save(); render();
   }
+  save(); render();
   return true;
 }
 function winningFormulaHTML(m,pendingN){
-  var info=matchRateInfo(m);
-  if(pendingN===0){
-    var lostByA=info.entries.filter(function(e){return e.side==="B";});
-    var lostByB=info.entries.filter(function(e){return e.side==="A";});
-    return 'Normal Frames at checkout — <strong>'+esc(teamNames(m.teamA))+
-      ' pays '+m.scoreB+' lost frame'+(m.scoreB===1?"":"s")+' ('+rs(entriesAmount(lostByA))+
-      ')</strong> \u00b7 <strong>'+esc(teamNames(m.teamB))+' pays '+m.scoreA+
-      ' lost frame'+(m.scoreA===1?"":"s")+' ('+rs(entriesAmount(lostByB))+
-      ')</strong>. Each lost frame at its own ball rate. '+
-      'You can still add, undo or correct scores until checkout.';
-  }
-  var n=pendingN||m.n;
-  var netA=bestOfNet(n,m.scoreA,m.scoreB), netB=bestOfNet(n,m.scoreB,m.scoreA);
-  return 'Per-frame at checkout — <strong>'+esc(teamNames(m.teamA))+': '+
-    esc(bestOfCalcText(n,m.scoreA,m.scoreB))+'</strong> ('+esc(signedRs(Math.round(netA*info.averageRate)))+
-    ') \u00b7 <strong>'+esc(teamNames(m.teamB))+': '+esc(bestOfCalcText(n,m.scoreB,m.scoreA))+'</strong> ('+
-    esc(signedRs(Math.round(netB*info.averageRate)))+')'+
-    (info.mixed?' at the average rate <strong>'+rs(info.averageRate)+'/frame</strong> (mixed balls: '+esc(info.counts)+')'
+  var totals=lockedTotals(m), info=matchRateInfo(m);
+  var next=nextFrameDeltas(m,pendingN);
+  return 'Locked at checkout \u2014 <strong>'+esc(teamNames(m.teamA))+': '+
+    esc(lockedCalcText(m,"A"))+'</strong> ('+esc(signedRs(totals.amountA))+
+    ') \u00b7 <strong>'+esc(teamNames(m.teamB))+': '+esc(lockedCalcText(m,"B"))+
+    '</strong> ('+esc(signedRs(totals.amountB))+')'+
+    (info.mixed?' \u00b7 mixed balls ('+esc(info.counts)+
+      '): each Best-of segment at its average rate, Normal lost frames at their own ball rate'
       :' at '+rs(info.averageRate)+'/frame')+
-    '. Every extra frame still counts. You can still add, undo or correct scores until checkout.';
+    '. <strong>Changing Best of now does not recalculate counted frames</strong> \u2014 '+
+    'it only sets the next frame ('+esc(next.label)+': loser +'+
+    fmtFrames(next.loser)+', winner '+(next.winner>0?"-"+fmtFrames(next.winner):"0")+
+    '), added to the locked total when played. '+
+    'You can still add, undo or correct scores until checkout.';
 }
 function nextFramePopup(m,side){
   var winner=side==="A"?teamNames(m.teamA):teamNames(m.teamB);
-  /* Counter shows the CURRENT match first (e.g. Bo3 loser +2, winner -1
-     right after the frame). Typing in the Best of box recalculates it:
-     odd number = Best of that number, cleared back to blank = Normal. */
-  var pending=null;
+  /* Locked counter totals show first and never move while typing.
+     The Best of box opens blank, so the preview starts as Normal
+     Frames for the next frame; typing an odd number previews that
+     Best-of delta instead. Totals change only when a frame is played. */
   openSheet(popupHead("Next frame?",
       winner+" won the frame \u00b7 Score "+teamNames(m.teamA)+" "+m.scoreA+" - "+m.scoreB+" "+
       teamNames(m.teamB)+" \u00b7 "+matchLabel(m),m.id)+
-    '<div id="nf-frame-counters">'+frameCountersPanelHTML(m,pending)+'</div>'+
+    '<div id="nf-frame-counters">'+frameCountersPanelHTML(m,0)+'</div>'+
     bestOfEditHTML(m)+
     '<p class="muted" style="margin:14px 0 0">Choose the ball type for the next frame.</p>'+
     ballButtonsHTML(m)+
@@ -2671,9 +2813,9 @@ function nextFramePopup(m,side){
 function winningPopup(m){
   openSheet(popupHead("Winning score reached",
       teamNames(m.winnerSide==="A"?m.teamA:m.teamB)+" leads "+m.scoreA+"-"+m.scoreB+" \u00b7 "+matchLabel(m),m.id)+
-    '<div id="nf-frame-counters">'+frameCountersPanelHTML(m,null)+'</div>'+
+    '<div id="nf-frame-counters">'+frameCountersPanelHTML(m,0)+'</div>'+
     '<p style="line-height:1.55" id="nf-win-formula">'+
-    winningFormulaHTML(m,null)+'</p>'+
+    winningFormulaHTML(m,0)+'</p>'+
     bestOfEditHTML(m)+
     '<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
     '<button class="btn gold" data-action="checkout" data-id="'+m.id+'">Finish / Checkout</button>'+
@@ -2692,31 +2834,30 @@ function setNextBall(id,ball){
 }
 /* ORDER (user rule): counter updates BEFORE next frame selection.
    Selecting the frame winner in Add Score first shows this confirmation
-   with the updated cumulative Frame counter (loser +L, winner -W);
-   only then does "Next frame selection" open the ball + Best of popup,
-   which also shows the same updated counter at its top. The counter
-   never lags behind the next-frame choice. */
+   with the updated locked Frame counter (this frame's loser +L /
+   winner -W already added and locked); only then does "Next frame
+   selection" open the ball + Best of popup, which shows the same
+   locked totals at its top. Typing Best of there never moves them. */
 function frameCounterConfirm(m,side,wasFinished){
   var winner=side==="A"?teamNames(m.teamA):teamNames(m.teamB);
   var loser=side==="A"?teamNames(m.teamB):teamNames(m.teamA);
-  var loserDelta,winnerDelta;
-  if(m.type==="normal"){ loserDelta=1; winnerDelta=0; }
-  else{
-    var r=bestOfRates(m.n), sf=frameCounterSplitFactor(m,null);
-    loserDelta=r.lost*sf; winnerDelta=r.won*sf;
-  }
+  var entries=frameEntries(m), last=entries[entries.length-1];
+  var loserDelta=last?Math.abs(side==="A"?last.deltaB:last.deltaA):1;
+  var winnerDelta=last?Math.abs(side==="A"?last.deltaA:last.deltaB):0;
+  var frameLabel=last?frameTypeLabel(last.type,last.n):matchLabel(m);
   var newlyFinished=m.type==="bo"&&m.status==="finished"&&!wasFinished;
   openSheet(sheetHead("Frame counter updated",
       winner+" won the frame \u00b7 "+loser+" is the loser \u00b7 Score "+
       teamNames(m.teamA)+" "+m.scoreA+" - "+m.scoreB+" "+teamNames(m.teamB)+
       " \u00b7 "+matchLabel(m))+
     frameCountersPanelHTML(m)+
-    '<p class="small" style="text-align:center;line-height:1.6;margin:12px 0 0">This frame: '+
+    '<p class="small" style="text-align:center;line-height:1.6;margin:12px 0 0">This frame ('+
+    esc(frameLabel)+') is now <strong>LOCKED</strong>: '+
     '<strong>loser counter +'+fmtFrames(loserDelta)+'</strong> \u00b7 '+
     (winnerDelta>0?'<strong>winner counter -'+fmtFrames(winnerDelta)+'</strong>'
       :'<strong>winner counter no change</strong>')+
     (newlyFinished?'<br><strong>Winning score reached.</strong>':"")+
-    '<br><span class="muted">Counter is updated. Next, choose the next frame.</span></p>'+
+    '<br><span class="muted">Locked total is updated. Changing Best of next will not recalculate counted frames \u2014 it only sets the next frame delta.</span></p>'+
     '<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
     '<button class="btn primary" data-action="counter-next" data-id="'+m.id+
       '" data-side="'+side+'" data-was-finished="'+(wasFinished?"1":"0")+'">'+
@@ -2727,9 +2868,15 @@ function frameCounterConfirm(m,side,wasFinished){
 }
 function frameWon(id,side){
   var m=matchById(id); if(!m||!isFrameMatch(m)) return;
+  lockExistingFrames(m); /* past frames stay locked exactly as counted */
   var wasFinished=m.status==="finished";
   if(side==="A") m.scoreA++; else m.scoreB++;
-  m.log.push({side:side,ball:currentBall(m),rate:currentRate(m)});
+  /* This frame locks NOW under the current next-frame type: type,
+     Best-of n, ball, rate and counter deltas are stored with it and
+     never recalculated, whatever Best-of is chosen afterwards. */
+  var d=lockedDeltas(m.type,m.n,side,splitFactorFor(m.type,m));
+  m.log.push({side:side,ball:currentBall(m),rate:currentRate(m),
+    type:m.type,n:m.type==="bo"?(Number(m.n)||1):0,deltaA:d.a,deltaB:d.b});
   m.custom=null;               /* any early-checkout choice no longer applies */
   updateMatchStatus(m);
   save(); render();
@@ -2737,36 +2884,49 @@ function frameWon(id,side){
   frameCounterConfirm(m,side,wasFinished);
 }
 function undoFrame(id){
-  var m=matchById(id); if(!m||!m.log.length) return;
-  var last=m.log.pop();
+  var m=matchById(id); if(!m||!isFrameMatch(m)) return;
+  lockExistingFrames(m);
+  if(!m.log.length) return;
+  var last=m.log.pop(); /* removes ONLY this frame's locked delta */
   var side=logSide(last);
   if(side==="A") m.scoreA=Math.max(0,m.scoreA-1); else m.scoreB=Math.max(0,m.scoreB-1);
-  /* The undone frame's ball type becomes the current (next) frame type. */
+  /* The undone frame's ball and type become the next frame's again,
+     so replaying it counts exactly the same locked delta. */
   m.ball=logBall(m,last); m.nextBall=m.ball;
   m.rate=logRate(m,last); m.nextRate=m.rate;
+  if(last.type==="bo"||last.type==="normal"){
+    m.type=last.type; m.n=last.type==="bo"?(Number(last.n)||1):0;
+  }
   m.custom=null; updateMatchStatus(m);
   save(); render(); openMatch(id);
-  toast("Last frame removed \u00b7 Frame counter: "+teamNames(m.teamA)+" "+
+  toast("Last frame removed \u00b7 locked counter: "+teamNames(m.teamA)+" "+
     frameCounterText(frameCounterValue(m,"A"))+" \u00b7 "+teamNames(m.teamB)+" "+
-    frameCounterText(frameCounterValue(m,"B"))+" \u00b7 "+nextFrameText(m));
+    frameCounterText(frameCounterValue(m,"B"))+" \u00b7 "+matchLabel(m)+
+    " \u00b7 "+nextFrameText(m));
 }
 function frameRemove(id,side){
   var m=matchById(id); if(!m||!isFrameMatch(m)) return;
-  if(side==="A"){ if(m.scoreA<=0) return; m.scoreA--; }
-  else{ if(m.scoreB<=0) return; m.scoreB--; }
+  if(side==="A"&&m.scoreA<=0) return;
+  if(side==="B"&&m.scoreB<=0) return;
+  lockExistingFrames(m);
+  if(side==="A") m.scoreA--; else m.scoreB--;
   for(var i=m.log.length-1;i>=0;i--) if(logSide(m.log[i])===side){
-    var removed=m.log.splice(i,1)[0];
+    var removed=m.log.splice(i,1)[0]; /* only that frame's locked delta goes */
     m.ball=logBall(m,removed); m.nextBall=m.ball;
     m.rate=logRate(m,removed); m.nextRate=m.rate;
+    if(removed.type==="bo"||removed.type==="normal"){
+      m.type=removed.type; m.n=removed.type==="bo"?(Number(removed.n)||1):0;
+    }
     break;
   }
   m.custom=null;
   updateMatchStatus(m);
   save(); render(); openMatch(id);
   toast("Score corrected: "+teamNames(m.teamA)+" "+m.scoreA+" - "+m.scoreB+" "+teamNames(m.teamB)+
-    " \u00b7 Frame counter: "+teamNames(m.teamA)+" "+
+    " \u00b7 locked counter: "+teamNames(m.teamA)+" "+
     frameCounterText(frameCounterValue(m,"A"))+" \u00b7 "+teamNames(m.teamB)+" "+
-    frameCounterText(frameCounterValue(m,"B"))+" \u00b7 "+nextFrameText(m));
+    frameCounterText(frameCounterValue(m,"B"))+" \u00b7 "+matchLabel(m)+
+    " \u00b7 "+nextFrameText(m));
 }
 /* ---------- multi-player Century scoring ---------- */
 function reopenMatchKeepScroll(id){
@@ -3157,7 +3317,7 @@ function computeCheckout(m,discount,payerSide){
   var rateInfo=isFrameMatch(m)?matchRateInfo(m):null;
   var effectiveRate=rateInfo?rateInfo.averageRate:currentRate(m);
   var detailSummary=rateInfo&&rateInfo.mixed
-    ?"Mixed balls ("+rateInfo.counts+") \u2014 average rate "+rs(effectiveRate)+"/frame":"";
+    ?"Mixed balls ("+rateInfo.counts+") \u2014 each Best-of segment at its average rate, Normal lost frames at their own ball rate":"";
   if(isMultiCentury(m)){
     /* Last player is the loser and pays per minute. Winners pay no
        Century charge; their own canteen is charged to them below. */
@@ -3186,64 +3346,56 @@ function computeCheckout(m,discount,payerSide){
           (isDoubles?" (full fee each player)":"")});
     });
     loserIds=payers;
-  }else if(m.type==="normal"){
-    /* Normal Frames: each side pays frames it lost = frames opponent won,
-       EACH lost frame at its own ball rate. No winner-minus / advance. */
-    loserIds=m.teamA.concat(m.teamB); winnerIds=[];
-    var lostByA=rateInfo.entries.filter(function(e){return e.side==="B";});
-    var lostByB=rateInfo.entries.filter(function(e){return e.side==="A";});
-    var label="Normal Frames";
-    distributeFrames(m.teamA,m.scoreB,1,"frame",
-      label+" \u2014 Lost "+m.scoreB+" frame"+(m.scoreB===1?"":"s")+
-      (lostByA.length?" ("+ballCountText(lostByA)+")":"")+" \u2014 score "+m.scoreA+"-"+m.scoreB+
-      " vs "+teamNames(m.teamB)+" ("+tableName(m.table)+")",
-      effectiveRate,charges,entriesAmount(lostByA),
-      isMixedBalls(lostByA)?"("+ballCountText(lostByA)+")":"");
-    distributeFrames(m.teamB,m.scoreA,1,"frame",
-      label+" \u2014 Lost "+m.scoreA+" frame"+(m.scoreA===1?"":"s")+
-      (lostByB.length?" ("+ballCountText(lostByB)+")":"")+" \u2014 score "+m.scoreA+"-"+m.scoreB+
-      " vs "+teamNames(m.teamA)+" ("+tableName(m.table)+")",
-      effectiveRate,charges,entriesAmount(lostByB),
-      isMixedBalls(lostByB)?"("+ballCountText(lostByB)+")":"");
-    frameAmt=entriesAmount(lostByA)*m.teamA.length+entriesAmount(lostByB)*m.teamB.length;
-    loserPlus=m.scoreA+m.scoreB; winnerMinus=0;
-  }else{
-    /* Best-of PER-FRAME: each player's net = lost x L - won x W, valued at
-       the frame rate (mixed balls: average rate of frames played). Doubles:
-       EVERY player gets the full same net, no split. Singles split setting
-       (if chosen) halves each net. A zero net still gets a charge row so
-       the checkout card and account history show the calculation. */
-    var boRates=bestOfRates(m.n);
-    var splitFactor=(!isDoubles&&S.settings.billingRule==="split")?0.5:1;
-    var netA=bestOfNet(m.n,m.scoreA,m.scoreB)*splitFactor;
-    var netB=bestOfNet(m.n,m.scoreB,m.scoreA)*splitFactor;
+  }else if(isFrameMatch(m)){
+    /* LOCKED checkout: bill the sum of locked per-frame deltas exactly
+       as counted, segment by segment (e.g. Best of 15 locked +1, then
+       Best of 25 locked +13 = +14 frames). The current next-frame
+       type never recalculates counted frames. Normal segment: each
+       lost frame at its own ball rate. Best-of segment: locked net x
+       that segment's average rate. Doubles: EVERY player gets the
+       full same locked net and amount, no split. A zero net still
+       gets a charge row (except a pure Normal side that lost nothing,
+       as before) so the card and account history show the segments. */
+    var totals=lockedTotals(m);
+    var pureNormal=totals.segments.length>0&&
+      totals.segments.every(function(seg){ return seg.type==="normal"; });
+    var hasBoSegment=totals.segments.some(function(seg){ return seg.type==="bo"; });
     if(m.winnerSide==="A"||m.winnerSide==="B"){
       winnerIds=m.winnerSide==="A"?m.teamA:m.teamB;
       loserIds=m.winnerSide==="A"?m.teamB:m.teamA;
     }else if(m.scoreA>m.scoreB){ winnerIds=m.teamA; loserIds=m.teamB; }
     else if(m.scoreB>m.scoreA){ winnerIds=m.teamB; loserIds=m.teamA; }
     else{ winnerIds=[]; loserIds=m.teamA.concat(m.teamB); }
-    loserPlus=m.winnerSide==="A"?netB:m.winnerSide==="B"?netA:Math.max(netA,netB);
-    var winnerNet=m.winnerSide==="A"?netA:m.winnerSide==="B"?netB:Math.min(netA,netB);
-    winnerMinus=winnerNet<0?-winnerNet:0;
+    if(pureNormal){ loserPlus=m.scoreA+m.scoreB; winnerMinus=0; }
+    else{
+      loserPlus=m.winnerSide==="A"?totals.netB
+        :m.winnerSide==="B"?totals.netA:Math.max(totals.netA,totals.netB);
+      var winnerNet=m.winnerSide==="A"?totals.netA
+        :m.winnerSide==="B"?totals.netB:Math.min(totals.netA,totals.netB);
+      winnerMinus=winnerNet<0?-winnerNet:0;
+    }
     var ballNote=rateInfo.entries.length?" ("+rateInfo.counts+
-      (rateInfo.mixed?", average rate "+rs(effectiveRate)+"/frame":"")+")":"";
+      (rateInfo.mixed?", segment rates as calculated":"")+")":"";
     frameAmt=0;
-    [{ids:m.teamA,won:m.scoreA,lost:m.scoreB,net:netA,opp:m.teamB},
-     {ids:m.teamB,won:m.scoreB,lost:m.scoreA,net:netB,opp:m.teamA}].forEach(function(side){
-      var calc=bestOfCalcText(m.n,side.won,side.lost)+
-        (splitFactor!==1?" (half each = "+signedNetText(side.net)+")":"");
+    [{ids:m.teamA,side:"A",net:totals.netA,amount:totals.amountA,opp:m.teamB},
+     {ids:m.teamB,side:"B",net:totals.netB,amount:totals.amountB,opp:m.teamA}
+    ].forEach(function(side){
+      var calc=lockedCalcText(m,side.side);
       side.ids.forEach(function(pid){
+        if(pureNormal&&side.net===0&&side.amount===0) return;
         var delta=side.net, capped=false;
         if(delta<0&&!S.settings.advanceOn){
-          /* Advance OFF: a negative net only offsets previous pending
-             frames; the account stops at zero, never goes into advance. */
+          /* Advance OFF: a negative locked net only offsets previous
+             pending frames; the account stops at zero. */
           var balFrames=balance(pid).frames;
           delta=-Math.min(Math.abs(delta),Math.max(0,balFrames));
           capped=delta!==side.net;
         }
-        var amt=side.net?Math.round(side.net*effectiveRate*Math.abs(delta)/Math.abs(side.net)):0;
-        if(delta>0) frameAmt+=amt;
+        var amt=side.net
+          ?Math.round(side.amount*Math.abs(delta)/Math.abs(side.net))
+          :side.amount;
+        if(capped&&delta===0) amt=0;
+        if(amt>0) frameAmt+=amt;
         charges.push({playerId:pid,frames:Math.round(delta*100)/100,amount:amt,
           kind:delta<0?"winner":"frame",rate:effectiveRate,calc:calc,
           detail:calc+(detailSummary?" \u00b7 "+detailSummary:"")+
@@ -3254,12 +3406,21 @@ function computeCheckout(m,discount,payerSide){
             (capped?" (advance is off, account stopped at zero)":"")});
       });
     });
-    bestOfInfo={lostRate:boRates.lost,wonRate:boRates.won,netA:netA,netB:netB};
+    if(hasBoSegment){
+      var lastBo=totals.segments.filter(function(seg){ return seg.type==="bo"; }).pop();
+      var boRates=bestOfRates(lastBo.n);
+      bestOfInfo={lostRate:boRates.lost,wonRate:boRates.won,
+        netA:totals.netA,netB:totals.netB,
+        segments:totals.segments.map(function(seg){
+          return {type:seg.type,n:seg.n,label:seg.label,
+            netA:seg.netA,netB:seg.netB}; })};
+    }
   }
   var extraPayers;
   if(m.type==="century") extraPayers=loserIds;
-  else if(m.type==="normal") extraPayers=[m.teamA[0]];
-  else if(S.settings.billingRule==="split") extraPayers=[loserIds[0],winnerIds[0]];
+  else if(isFrameMatch(m)&&!bestOfInfo) extraPayers=[m.teamA[0]]; /* pure Normal, as before */
+  else if(S.settings.billingRule==="split"&&!isDoubles)
+    extraPayers=[loserIds[0],winnerIds[0]];
   else extraPayers=[loserIds[0]];
   extraPayers=extraPayers.filter(function(pid){return !!pid;});
   if(!extraPayers.length&&matchPlayerIds(m).length) extraPayers=[matchPlayerIds(m)[0]];
@@ -3661,21 +3822,21 @@ function checkoutForm(id){
   if(m.type==="bo" && m.status!=="finished"){
     var played=m.scoreA+m.scoreB;
     var need=Math.ceil(m.n/2);
-    var calcA=bestOfCalcText(m.n,m.scoreA,m.scoreB), calcB=bestOfCalcText(m.n,m.scoreB,m.scoreA);
+    var calcA=lockedCalcText(m,"A"), calcB=lockedCalcText(m,"B");
     var head=sheetHead("Confirm the result before checkout",
       tableName(m.table)+" \u00b7 "+matchLabel(m)+" \u00b7 score "+m.scoreA+"-"+m.scoreB+
       " \u00b7 "+teamNames(m.teamA)+" vs "+teamNames(m.teamB));
     var intro=m.scoreA===m.scoreB
       ? '<p style="line-height:1.55">The score is <strong>level at '+m.scoreA+'-'+m.scoreB+
         '</strong>, so there is no winner yet. Confirm who won the match, bill only the frames '+
-        'already played, or go back and add more scores. Per-frame billing uses the frames already played either way. Frames are posted only once, at checkout.</p>'
+        'already played, or go back and add more scores. Locked billing uses the frames already played either way \u2014 counted frames never recalculate. Frames are posted only once, at checkout.</p>'
       : '<p style="line-height:1.55"><strong>'+esc(teamNames(m.scoreA>m.scoreB?m.teamA:m.teamB))+
         '</strong> is leading '+m.scoreA+'-'+m.scoreB+' but has not reached the winning score ('+
         need+' frames). Confirm the winner, bill only the frames already played, or go back and '+
-        'add more scores. Per-frame billing uses the frames already played either way. Frames are posted only once, at checkout.</p>';
+        'add more scores. Locked billing uses the frames already played either way \u2014 counted frames never recalculate. Frames are posted only once, at checkout.</p>';
     var confirmInfo=matchRateInfo(m);
     openSheet(head+intro+
-      '<p class="small" style="line-height:1.55">Per-frame now \u2014 <strong>'+esc(teamNames(m.teamA))+': '+esc(calcA)+
+      '<p class="small" style="line-height:1.55">Locked calculation now \u2014 <strong>'+esc(teamNames(m.teamA))+': '+esc(calcA)+
         '</strong> \u00b7 <strong>'+esc(teamNames(m.teamB))+': '+esc(calcB)+'</strong>'+
         (confirmInfo.mixed?' \u00b7 mixed balls ('+esc(confirmInfo.counts)+'), average rate <strong>'+
           rs(confirmInfo.averageRate)+'/frame</strong>':' \u00b7 '+rs(confirmInfo.averageRate)+'/frame')+'.</p>'+
@@ -3685,7 +3846,7 @@ function checkoutForm(id){
       '<button class="btn primary" data-action="checkout-confirm-winner" data-id="'+id+'" data-side="B">\u2713 '+
         esc(teamNames(m.teamB))+' won</button>'+
       (played>0?'<button class="btn" data-action="checkout-both" data-id="'+id+'">Bill for frames played only ('+
-        m.scoreA+'-'+m.scoreB+') \u2014 same per-frame calculation</button>':"")+
+        m.scoreA+'-'+m.scoreB+') \u2014 same locked calculation</button>':"")+
       '<button class="btn" data-action="open-match" data-id="'+id+'">Back \u2014 add / correct scores</button>'+
       '<button class="btn danger" data-action="cancel-no-charge" data-id="'+id+'">Cancel match \u2014 no charge</button>'+
       '</div>',"checkout-confirm:"+id,function(){ checkoutForm(id); });
@@ -3718,8 +3879,7 @@ function checkoutForm(id){
     (function(){
       /* Settle All buttons: the usual payers, plus anyone who ordered
          canteen personally (e.g. a Century/Best-of winner). */
-      var settleIds=m.type==="normal"?matchPlayerIds(m)
-        :(m.type==="bo"||isMultiCentury(m))
+      var settleIds=(isFrameMatch(m)||isMultiCentury(m))
           ?c.loserIds.concat(c.charges.filter(function(ch){return ch.amount>0;})
               .map(function(ch){return ch.playerId;}),canteenOrdererIds(m))
               .filter(function(pid,i,arr){return arr.indexOf(pid)===i;})
@@ -4602,7 +4762,9 @@ function viewSettings(){
     '<div class="rule"><div class="rname">Normal Frames</div>'+
     '<div class="rdesc">Each player pays for the frames he lost, each lost frame at its own ball rate.</div></div>'+
     '<div class="rule"><div class="rname">Next frame</div>'+
-    '<div class="rdesc">After each frame, choose 6, 10 or 15 Ball for the next frame. Mixed Best-of frames use the average rate.</div></div>'+
+    '<div class="rdesc">After each frame, choose 6, 10 or 15 Ball for the next frame. Mixed Best-of frames use the average rate of their own locked segment.</div></div>'+
+    '<div class="rule"><div class="rname">Counted frames LOCK forever</div>'+
+    '<div class="rdesc">Every frame locks at the Best-of / Normal rate it was played at. Changing Best of in the Next frame popup never recalculates past frames and never changes the counter totals \u2014 it only sets the next frame delta. Example: Best of 15 at 1-1 locks each player at +1. Change to Best of 25 and Hassan loses the next frame: Hassan +1 +13 = +14, Mushtaq +1 -12 = -11. Checkout bills the locked total exactly, segment by segment. Blank in the Next frame box = Normal Frames for the next frame only (loser +1, winner 0).</div></div>'+
     [1,3,5,7,9,11,13].map(function(n){
       var r=bestOfRates(n);
       var desc="Net frames = frames lost x"+r.lost+" - frames won x"+r.won+
@@ -4615,7 +4777,8 @@ function viewSettings(){
     '<div class="rdesc">Type any odd number 3 or above in the Best of box (3, 5, 7, 9, 11, 13...), '+
     'The box is blank by default in Start match and Next frame: blank = Normal Frames, '+
     'an odd number = Best of that number. '+
-    'Frame lost +(n+1)/2, frame won -(n-1)/2. Even numbers are not accepted.</div></div>'+
+    'Frame lost +(n+1)/2, frame won -(n-1)/2. Even numbers are not accepted. '+
+    'A new Best-of number applies only to frames played after the change; counted frames stay locked.</div></div>'+
     '<div class="rule"><div class="rname">Century</div>'+
     '<div class="rdesc">Last player pays per minute.</div></div>'+
     '<div class="rule"><div class="rname">Doubles / Team</div>'+
@@ -5282,7 +5445,9 @@ setInterval(function(){
 /* Charging rule self-checks (console):
    Best-of per-frame: net = lost x L - won x W (Bo3 +2/-1, Bo5 +3/-2,
    Bo7 +4/-3, Bo9 +5/-4, Bo11 +6/-5, single +1/-0).
-   Normal 4-3 at Rs 120: A lost 3 = Rs 360, B lost 4 = Rs 480. */
+   Normal 4-3 at Rs 120: A lost 3 = Rs 360, B lost 4 = Rs 480.
+   STRICT LOCK: counted frames never recalculate when Best-of changes;
+   the new Best-of delta is added on top of the locked total only. */
 (function(){
   var savedBilling=S.settings.billingRule, savedAdvance=S.settings.advanceOn;
   S.settings.billingRule="loser"; S.settings.advanceOn=true;
@@ -5485,6 +5650,71 @@ setInterval(function(){
     simplePlayerLines(lblRow(0,0),{})[0].label.indexOf("Lost")>=0&&
     simplePlayerLines(lblRow(-2,3),{})[0].label.indexOf("Lost")>=0,
     "Checkout Won/Lost head label check failed");
+  /* STRICT LOCK example (user): Best of 15 at 1-1 locks Hassan +1 and
+     Mushtaq +1. Changing the next-frame type to Best of 25 (or typing
+     it in the popup, pendingN) must NOT move those totals. Hassan then
+     loses a Best of 25 frame: loser +13, winner -12, so the locked
+     totals become Hassan +14, Mushtaq -11, and checkout bills exactly
+     that with both locked segments in the calculation line. */
+  function lockedEntry(side,type,n){
+    var d=lockedDeltas(type,n,side,1);
+    return {side:side,ball:15,rate:150,type:type,n:n,deltaA:d.a,deltaB:d.b};
+  }
+  var lockBase={type:"bo",n:25,table:0,teamA:["__a"],teamB:["__b"],
+    scoreA:1,scoreB:1,status:"playing",winnerSide:null,ball:15,rate:150,
+    nextBall:15,nextRate:150,canteen:[],custom:null,
+    log:[lockedEntry("B","bo",15),lockedEntry("A","bo",15)]};
+  console.assert(frameCounterValue(lockBase,"A")===1&&
+    frameCounterValue(lockBase,"B")===1&&
+    frameCounterValue(lockBase,"A",25)===1&&
+    frameCounterValue(lockBase,"B",0)===1&&
+    nextFrameDeltas(lockBase,25).loser===13&&
+    nextFrameDeltas(lockBase,25).winner===12,
+    "Locked Bo15 total must not recalculate on Best-of change",lockBase);
+  var lockAfter={type:"bo",n:25,table:0,teamA:["__a"],teamB:["__b"],
+    scoreA:1,scoreB:2,status:"playing",winnerSide:null,ball:15,rate:150,
+    nextBall:15,nextRate:150,canteen:[],custom:null,
+    log:[lockedEntry("B","bo",15),lockedEntry("A","bo",15),
+         lockedEntry("B","bo",25)]};
+  var cLock=computeCheckout(lockAfter,0,"A"), byLock={};
+  cLock.charges.forEach(function(ch){ byLock[ch.playerId]=ch; });
+  console.assert(frameCounterValue(lockAfter,"A")===14&&
+    frameCounterValue(lockAfter,"B")===-11&&
+    byLock.__a.frames===14&&byLock.__a.amount===2100&&
+    byLock.__b.frames===-11&&byLock.__b.amount===-1650&&
+    byLock.__a.calc.indexOf("Best of 15 locked")>=0&&
+    byLock.__a.calc.indexOf("Best of 25 locked")>=0&&
+    byLock.__a.calc.indexOf("Total +14")>=0&&
+    byLock.__b.calc.indexOf("Total -11")>=0,
+    "Locked Bo15 -> Bo25 checkout +14/-11 check failed",cLock,byLock);
+  /* Normal frames lock at +1/0; a later Best-of applies only after:
+     A won a Normal frame (B +1), then B won a Best of 5 frame
+     (A +3, B -2): locked totals A +3, B -1. */
+  var lockNormal={type:"bo",n:5,table:0,teamA:["__a"],teamB:["__b"],
+    scoreA:1,scoreB:1,status:"playing",winnerSide:null,ball:15,rate:150,
+    nextBall:15,nextRate:150,canteen:[],custom:null,
+    log:[lockedEntry("A","normal",0),lockedEntry("B","bo",5)]};
+  var cLockN=computeCheckout(lockNormal,0,"A"), byLockN={};
+  cLockN.charges.forEach(function(ch){ byLockN[ch.playerId]=ch; });
+  console.assert(frameCounterValue(lockNormal,"A")===3&&
+    frameCounterValue(lockNormal,"B")===-1&&
+    byLockN.__a.frames===3&&byLockN.__b.frames===-1&&
+    byLockN.__a.calc.indexOf("Normal Frames locked")>=0&&
+    byLockN.__a.calc.indexOf("Best of 5 locked")>=0,
+    "Locked Normal -> Best-of check failed",cLockN,byLockN);
+  /* Doubles locked: each player gets the full locked delta. Bo15 1-1
+     then Bo25 frame lost by Team A: each A player +14, each B -11. */
+  var lockDoubles={type:"bo",n:25,table:0,doubles:true,
+    teamA:["__a1","__a2"],teamB:["__b1","__b2"],scoreA:1,scoreB:2,
+    status:"playing",winnerSide:null,ball:15,rate:150,nextBall:15,
+    nextRate:150,canteen:[],custom:null,
+    log:[lockedEntry("B","bo",15),lockedEntry("A","bo",15),
+         lockedEntry("B","bo",25)]};
+  var cLockD=computeCheckout(lockDoubles,0,"A"), byLockD={};
+  cLockD.charges.forEach(function(ch){ byLockD[ch.playerId]=ch; });
+  console.assert(byLockD.__a1.frames===14&&byLockD.__a2.frames===14&&
+    byLockD.__b1.frames===-11&&byLockD.__b2.frames===-11,
+    "Doubles locked full-delta check failed",cLockD,byLockD);
   S.settings.billingRule=savedBilling; S.settings.advanceOn=savedAdvance;
 })();
 applyTheme(currentTheme());
