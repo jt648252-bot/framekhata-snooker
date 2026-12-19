@@ -193,6 +193,35 @@ nav.tabs button:active{transform:scale(.97)}
 .vs .score{font-size:50px;font-weight:900;line-height:1.1;font-variant-numeric:tabular-nums;margin-top:2px}
 .vs .mid{color:var(--muted);font-weight:800;font-size:12.5px;line-height:1.6;letter-spacing:.04em}
 .vs-avatar{width:54px;height:54px;font-size:22px;margin:0 auto 9px}
+/* Live frame counter: follows the loser. Plus (red) = frames to pay,
+   minus (green) = advance, 0 = neutral. Same value as checkout net. */
+.frame-counter{display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  max-width:100%;margin-top:7px;padding:6px 12px;border-radius:999px;
+  border:1.5px solid var(--line);background:rgba(255,255,255,.07);
+  font-size:14.5px;font-weight:900;line-height:1.3;text-align:center;
+  font-variant-numeric:tabular-nums;overflow-wrap:break-word}
+.vs .frame-counter{display:flex;flex-direction:column;gap:0;width:100%;
+  padding:7px 6px;border-radius:16px;line-height:1.35}
+.vs .frame-counter .fc-val{font-size:19px;line-height:1.2}
+.frame-counter .fc-val{font-size:17px}
+.frame-counter.pos{background:var(--red-bg);border-color:rgba(255,167,158,.6);color:var(--red)}
+.frame-counter.neg{background:var(--green-bg);border-color:rgba(94,227,154,.6);color:#5ee39a}
+.frame-counter.zero{color:var(--muted)}
+.table-card.playing .frame-counter.zero{color:rgba(255,255,255,.88);border-color:rgba(255,255,255,.35)}
+.table-card.playing .frame-counter.neg{color:#7bf0ae}
+.table-card.playing .frame-counter.pos{color:#ffb3ab}
+.counter-panel{margin-top:14px;border:1.5px solid var(--line);border-radius:20px;
+  padding:13px 14px;background:rgba(255,255,255,.05);text-align:center}
+.counter-panel .cp-title{font-weight:900;font-size:16px;text-align:center}
+.counter-panel .cp-rule{margin-top:4px;text-align:center;line-height:1.55}
+.counter-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:11px}
+.counter-player{text-align:center;min-width:0;padding:10px 6px;border-radius:16px;
+  border:1px solid var(--line);background:rgba(255,255,255,.04)}
+.counter-player .cp-name{font-weight:850;overflow-wrap:anywhere;line-height:1.35;text-align:center}
+.counter-player .frame-counter{font-size:13.5px;padding:6px 9px}
+.scorebtn .frame-counter{display:inline-flex;margin:8px auto 3px}
+@media(max-width:420px){.counter-grid{gap:8px}.counter-player{padding:9px 4px}
+  .frame-counter{font-size:13.5px;padding:6px 9px}.frame-counter .fc-val{font-size:16px}}
 
 /* ---------- buttons ---------- */
 .btn{min-height:50px;padding:12px 19px;border-radius:999px;border:1px solid rgba(255,255,255,.18);
@@ -744,6 +773,15 @@ html[data-theme="light"] .scorebtn{border-color:rgba(10,122,66,.5);
   background:radial-gradient(300px 160px at 50% -40px,rgba(19,163,92,.16),transparent 65%),
     linear-gradient(165deg,#ffffff,#f3f0e6)}
 html[data-theme="light"] .scorebtn .s{color:#7c5a06}
+html[data-theme="light"] .frame-counter{background:rgba(255,255,255,.85)}
+html[data-theme="light"] .frame-counter.pos{background:var(--red-bg);border-color:rgba(179,38,30,.55);color:var(--red)}
+html[data-theme="light"] .frame-counter.neg{background:var(--green-bg);border-color:rgba(10,122,66,.55);color:#0a6b3a}
+html[data-theme="light"] .frame-counter.zero{color:#38503f}
+html[data-theme="light"] .table-card.playing .frame-counter.zero{color:#38503f;border-color:rgba(10,60,35,.35)}
+html[data-theme="light"] .table-card.playing .frame-counter.neg{color:#0a6b3a}
+html[data-theme="light"] .table-card.playing .frame-counter.pos{color:var(--red)}
+html[data-theme="light"] .counter-panel{background:rgba(10,60,35,.05)}
+html[data-theme="light"] .counter-player{background:rgba(255,255,255,.75)}
 html[data-theme="light"] .ballbtn{border-color:rgba(10,60,35,.26);background:#ffffff}
 html[data-theme="light"] .ballbtn.sel{background:var(--grad-felt);border-color:rgba(10,122,66,.4);color:#fff}
 html[data-theme="light"] .nextframe{
@@ -1277,6 +1315,85 @@ function bestOfCalcText(n,framesWon,framesLost){
     " won x"+fmtFrames(r.won)+" = "+(net<0?"-":"")+fmtFrames(Math.abs(net))+
     " frame"+(Math.abs(net)===1?"":"s");
 }
+/* LIVE FRAME COUNTER — follows the loser, cumulative after every frame.
+   Best-of: counter = frames lost x L - frames won x W (L=(n+1)/2,
+   W=(n-1)/2), so Bo3 loser goes +2, +4... and winner -1, -2...; if the
+   loser then wins a frame his counter drops by W and the opponent's
+   rises by L. Bo5 +3/-2, Bo7 +4/-3, Bo9 +5/-4, any odd n. This is
+   exactly the checkout net for that player (previous pending is a
+   separate checkout line). Normal Frames: counter = frames lost (+1
+   per lost frame). Single Frame: loser +1, winner 0. Doubles: every
+   player has his own full counter, same formula, no split.
+   pendingN previews a not-yet-applied Next frame choice:
+   undefined/null = current match type, 0 = Normal Frames (blank box),
+   odd n = Best of n. Undo / correct / changing Best-of all recalculate
+   instantly because the counter is derived from the score. */
+/* Singles "both half each" billing halves the Best-of net at checkout,
+   so the live counter halves too — counter always equals checkout net.
+   Doubles always full counter per player; Normal Frames never halved. */
+function frameCounterSplitFactor(m,pendingN){
+  if(pendingN===0||(pendingN==null&&m.type==="normal")) return 1;
+  if((m.teamA||[]).length>1||(m.teamB||[]).length>1) return 1;
+  return (typeof S!=="undefined"&&S.settings&&S.settings.billingRule==="split")?0.5:1;
+}
+function frameCounterValue(m,side,pendingN){
+  var won=side==="A"?(Number(m.scoreA)||0):(Number(m.scoreB)||0);
+  var lost=side==="A"?(Number(m.scoreB)||0):(Number(m.scoreA)||0);
+  if(pendingN===0||(pendingN==null&&m.type==="normal")) return lost;
+  var n=pendingN!=null?pendingN:m.n;
+  return bestOfNet(n,won,lost)*frameCounterSplitFactor(m,pendingN);
+}
+function frameCounterMode(m,pendingN){
+  if(pendingN===0||(pendingN==null&&m.type==="normal")) return {kind:"normal",label:"Normal Frames"};
+  var n=pendingN!=null?pendingN:m.n;
+  return {kind:"bo",n:n,label:n===1?"Single Frame":"Best of "+n};
+}
+function frameCounterText(v){
+  v=Number(v)||0;
+  return (v>0?"+":v<0?"-":"")+fmtFrames(Math.abs(v));
+}
+function frameCounterPillHTML(m,side,pendingN){
+  var v=frameCounterValue(m,side,pendingN);
+  var cls=v>0?"pos":v<0?"neg":"zero";
+  var word=v>0?"to pay":v<0?"advance":"";
+  return '<span class="frame-counter '+cls+'" aria-label="Frame counter '+
+    esc(frameCounterText(v))+(word?" "+word:"")+'">Frame counter '+
+    '<span class="fc-val">'+esc(frameCounterText(v))+'</span>'+
+    (word?' <span aria-hidden="true">· '+word+'</span>':"")+'</span>';
+}
+function frameCountersPanelHTML(m,pendingN){
+  if(!isFrameMatch(m)) return "";
+  var mode=frameCounterMode(m,pendingN);
+  var current=frameCounterMode(m,null);
+  var preview=pendingN!=null&&mode.label!==current.label;
+  var rule;
+  if(mode.kind==="normal")
+    rule="Counter follows the loser: each frame lost <strong>+1</strong>. "+
+      "Frame counter = frames lost — same as checkout.";
+  else if(mode.n===1){
+    var sf1=frameCounterSplitFactor(m,pendingN);
+    rule="Counter follows the loser: loser <strong>+"+fmtFrames(sf1)+
+      "</strong>, winner <strong>0</strong>"+(sf1!==1?" (both half each)":"")+
+      " — same as checkout.";
+  }else{
+    var r=bestOfRates(mode.n), sf=frameCounterSplitFactor(m,pendingN);
+    rule="Counter follows the loser: each frame lost <strong>+"+fmtFrames(r.lost*sf)+
+      "</strong>, each frame won <strong>-"+fmtFrames(r.won*sf)+"</strong>"+
+      (sf!==1?" (both half each)":"")+". "+
+      "Cumulative after every frame — same as checkout net.";
+  }
+  var boxes=[];
+  [["A",m.teamA],["B",m.teamB]].forEach(function(pair){
+    (pair[1]||[]).forEach(function(pid){
+      boxes.push('<div class="counter-player"><div class="cp-name">'+esc(playerName(pid))+
+        '</div>'+frameCounterPillHTML(m,pair[0],pendingN)+'</div>');
+    });
+  });
+  return '<div class="counter-panel"><div class="cp-title">Frame counter · '+esc(mode.label)+
+    (preview?' <span class="muted small">(preview — applies on Keep / Checkout)</span>':"")+
+    '</div><div class="cp-rule small muted">'+rule+'</div>'+
+    '<div class="counter-grid">'+boxes.join("")+'</div></div>';
+}
 function matchLabel(m){
   if(m.type==="century") return isMultiCentury(m)?"Century \u00b7 Target "+m.target:"Century / Time";
   if(m.type==="normal") return "Normal Frames";
@@ -1469,10 +1586,14 @@ function viewTables(){
           :"Match in progress")+'</span></div>'+
         (isMultiCentury(m)?centuryCard
         :'<div class="vs"><div class="side"><div class="avatar vs-avatar" aria-hidden="true">'+esc((teamNames(m.teamA)||"?").charAt(0).toUpperCase())+'</div><div class="name">'+esc(teamNames(m.teamA))+'</div>'+
-        '<div class="score">'+(m.type==="century"?"—":m.scoreA)+'</div></div>'+
+        '<div class="score">'+(m.type==="century"?"—":m.scoreA)+'</div>'+
+        (isFrameMatch(m)?frameCounterPillHTML(m,"A")+
+          (m.teamA.length>1?'<div class="small muted">(each player)</div>':""):"")+'</div>'+
         '<div class="mid">VS<br>'+esc(matchLabel(m))+(m.type==="century"?"":"<br>"+currentBall(m)+" Ball")+'</div>'+
         '<div class="side"><div class="avatar vs-avatar" aria-hidden="true">'+esc((teamNames(m.teamB)||"?").charAt(0).toUpperCase())+'</div><div class="name">'+esc(teamNames(m.teamB))+'</div>'+
-        '<div class="score">'+(m.type==="century"?"—":m.scoreB)+'</div></div></div>')+
+        '<div class="score">'+(m.type==="century"?"—":m.scoreB)+'</div>'+
+        (isFrameMatch(m)?frameCounterPillHTML(m,"B")+
+          (m.teamB.length>1?'<div class="small muted">(each player)</div>':""):"")+'</div></div>')+
         '<div class="small muted" style="margin-top:8px">In: '+fmtTime(m.start)+' · '+
         (isMultiCentury(m)
           ?'<span data-century-clock data-start="'+m.start+'" data-finished="'+(m.finishedAt||"")+'">'+centuryClockText(m)+'</span>'
@@ -2035,7 +2156,7 @@ function startRuleHTML(s){
     return "Normal Frames rule: play <strong>any number of frames</strong>. At checkout <strong>each player pays for the frames he lost</strong>, "+
       "each lost frame at <strong>its own ball rate</strong>. The first frame is "+s.ball+" Ball ("+rs(rate)+"); after every frame a popup asks "+
       "whether the next frame is 6, 10 or 15 Ball. Example: score 4-3 — the 4-frame player pays 3 frames, the 3-frame player pays 4 frames. "+
-      "No winner advance is added."+(s.doubles?" In doubles, <strong>each player pays the full fee for every frame his team lost</strong> (no split).":"");
+      "<strong>Live Frame counter follows the loser: +1 for each frame lost</strong> (winner counter only rises on frames he himself loses). No winner advance is added."+(s.doubles?" In doubles, <strong>each player pays the full fee for every frame his team lost</strong> (no split).":"");
   if(s.n!==1&&!validBestOf(s.bestOfRaw==null?s.n:s.bestOfRaw))
     return "<strong>Enter odd number (3, 5, 7, 9...)</strong> in the Best of box, "+
       "or <strong>leave it blank for Normal Frames</strong>. "+
@@ -2045,7 +2166,7 @@ function startRuleHTML(s){
     ", each frame won -"+fmtFrames(r.won)+"</strong>. Net frames = frames lost x"+fmtFrames(r.lost)+
     " - frames won x"+fmtFrames(r.won)+", and <strong>every frame counts</strong>, even past the winning score. "+
     (s.n===3?"Example: 0-4 — loser 4 lost x2 = <strong>+8 frames to pay</strong>, winner 4 won x1 = <strong>-4 frames advance</strong>. At 2-1 the winner nets 0 and the loser +3. ":"")+
-    "Positive net = pay, negative net = advance, zero = settled for the match fee. <strong>Won shows only in advance; otherwise Lost.</strong> The first frame is "+s.ball+" Ball ("+rs(rate)+
+    "<strong>Live Frame counter follows the loser</strong> after every frame (loser +"+fmtFrames(r.lost)+", winner -"+fmtFrames(r.won)+"), cumulative — the counter is the checkout net. Positive counter = pay, negative = advance, zero = settled for the match fee. <strong>Won shows only in advance; otherwise Lost.</strong> The first frame is "+s.ball+" Ball ("+rs(rate)+
     "); after every frame a popup asks whether the next frame is 6, 10 or 15 Ball. If ball types are mixed, net frames are valued at the <strong>average rate</strong> of the frames played."+
     (s.doubles?" In doubles, <strong>each player gets the full same net calculation</strong> (no split).":
       S.settings.billingRule==="split"?" Billing rule is set to both half each, so each net is halved.":"");
@@ -2344,11 +2465,16 @@ function openMatch(id){
       '<div class="small" style="margin-top:8px"><strong>Current score: '+esc(teamNames(m.teamA))+' '+m.scoreA+' - '+m.scoreB+' '+esc(teamNames(m.teamB))+'</strong></div>'+
       '<div class="small" style="margin-top:4px">'+esc(teamNames(m.teamA))+' lost '+m.scoreB+' frame'+(m.scoreB===1?"":"s")+' ('+rs(lostAmtA)+(m.teamA.length>1?" each player":"")+') · '+
       esc(teamNames(m.teamB))+' lost '+m.scoreA+' frame'+(m.scoreA===1?"":"s")+' ('+rs(lostAmtB)+(m.teamB.length>1?" each player":"")+')</div>'+
+      frameCountersPanelHTML(m)+
       '<div class="scorebtns">'+
       '<button class="scorebtn" data-action="frame-won" data-id="'+m.id+'" data-side="A">'+
-        esc(teamNames(m.teamA))+'<span class="s">'+m.scoreA+'</span><small>Won the frame — tap to add</small></button>'+
+        esc(teamNames(m.teamA))+'<span class="s">'+m.scoreA+'</span>'+frameCounterPillHTML(m,"A")+
+        (m.teamA.length>1?'<div class="small muted">(each player)</div>':"")+
+        '<br><small>Won the frame — tap to add</small></button>'+
       '<button class="scorebtn" data-action="frame-won" data-id="'+m.id+'" data-side="B">'+
-        esc(teamNames(m.teamB))+'<span class="s">'+m.scoreB+'</span><small>Won the frame — tap to add</small></button></div>'+
+        esc(teamNames(m.teamB))+'<span class="s">'+m.scoreB+'</span>'+frameCounterPillHTML(m,"B")+
+        (m.teamB.length>1?'<div class="small muted">(each player)</div>':"")+
+        '<br><small>Won the frame — tap to add</small></button></div>'+
       '<div class="btnrow" style="margin-top:0"><button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="A" '+(m.scoreA<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamA))+'</button>'+
       '<button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="B" '+(m.scoreB<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamB))+'</button></div>'+
       (m.log.length?'<p class="small muted">Frame history: '+esc(frameHistoryText(m))+'</p>':"");
@@ -2362,11 +2488,16 @@ function openMatch(id){
       '<div class="small" style="margin-top:4px">Per-frame so far — '+esc(teamNames(m.teamA))+': '+
         esc(bestOfCalcText(m.n,m.scoreA,m.scoreB))+' · '+esc(teamNames(m.teamB))+': '+
         esc(bestOfCalcText(m.n,m.scoreB,m.scoreA))+'</div>'+
+      frameCountersPanelHTML(m)+
       '<div class="scorebtns">'+
       '<button class="scorebtn" data-action="frame-won" data-id="'+m.id+'" data-side="A">'+
-        esc(teamNames(m.teamA))+'<span class="s">'+m.scoreA+'</span><small>Won the frame — tap to add</small></button>'+
+        esc(teamNames(m.teamA))+'<span class="s">'+m.scoreA+'</span>'+frameCounterPillHTML(m,"A")+
+        (m.teamA.length>1?'<div class="small muted">(each player)</div>':"")+
+        '<br><small>Won the frame — tap to add</small></button>'+
       '<button class="scorebtn" data-action="frame-won" data-id="'+m.id+'" data-side="B">'+
-        esc(teamNames(m.teamB))+'<span class="s">'+m.scoreB+'</span><small>Won the frame — tap to add</small></button></div>'+
+        esc(teamNames(m.teamB))+'<span class="s">'+m.scoreB+'</span>'+frameCounterPillHTML(m,"B")+
+        (m.teamB.length>1?'<div class="small muted">(each player)</div>':"")+
+        '<br><small>Won the frame — tap to add</small></button></div>'+
       '<div class="btnrow" style="margin-top:0"><button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="A" '+(m.scoreA<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamA))+'</button>'+
       '<button class="btn sm" data-action="frame-remove" data-id="'+m.id+'" data-side="B" '+(m.scoreB<=0?"disabled":"")+'>−1 correct '+esc(teamNames(m.teamB))+'</button></div>'+
       (m.log.length?'<p class="small muted">Frame history: '+esc(frameHistoryText(m))+'</p>':"");
@@ -2465,6 +2596,10 @@ function onNextBestOfInput(el){
     " Applies on Keep, ball choice or Finish / Checkout.";
   var winEl=document.getElementById("nf-win-formula");
   if(winEl) winEl.innerHTML=winningFormulaHTML(m,blank?0:n);
+  /* Live frame counter preview follows the box: blank = Normal Frames
+     counters, odd number = Best-of counters with the new L/W. */
+  var counterEl=document.getElementById("nf-frame-counters");
+  if(counterEl) counterEl.innerHTML=frameCountersPanelHTML(m,blank?0:n);
 }
 /* Apply the pending Next frame Best of choice to the match.
    Blank converts to Normal Frames; odd 3+ converts/changes Best-of.
@@ -2517,9 +2652,14 @@ function winningFormulaHTML(m,pendingN){
 }
 function nextFramePopup(m,side){
   var winner=side==="A"?teamNames(m.teamA):teamNames(m.teamB);
+  /* Counter shows the CURRENT match first (e.g. Bo3 loser +2, winner -1
+     right after the frame). Typing in the Best of box recalculates it:
+     odd number = Best of that number, cleared back to blank = Normal. */
+  var pending=null;
   openSheet(popupHead("Next frame?",
       winner+" won the frame \u00b7 Score "+teamNames(m.teamA)+" "+m.scoreA+" - "+m.scoreB+" "+
       teamNames(m.teamB)+" \u00b7 "+matchLabel(m),m.id)+
+    '<div id="nf-frame-counters">'+frameCountersPanelHTML(m,pending)+'</div>'+
     bestOfEditHTML(m)+
     '<p class="muted" style="margin:14px 0 0">Choose the ball type for the next frame.</p>'+
     ballButtonsHTML(m)+
@@ -2531,8 +2671,9 @@ function nextFramePopup(m,side){
 function winningPopup(m){
   openSheet(popupHead("Winning score reached",
       teamNames(m.winnerSide==="A"?m.teamA:m.teamB)+" leads "+m.scoreA+"-"+m.scoreB+" \u00b7 "+matchLabel(m),m.id)+
+    '<div id="nf-frame-counters">'+frameCountersPanelHTML(m,null)+'</div>'+
     '<p style="line-height:1.55" id="nf-win-formula">'+
-    winningFormulaHTML(m,(m.type==="bo"&&m.n!==1)?0:null)+'</p>'+
+    winningFormulaHTML(m,null)+'</p>'+
     bestOfEditHTML(m)+
     '<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
     '<button class="btn gold" data-action="checkout" data-id="'+m.id+'">Finish / Checkout</button>'+
@@ -2549,6 +2690,41 @@ function setNextBall(id,ball){
   save(); render(); openMatch(id);
   toast(nextFrameText(m));
 }
+/* ORDER (user rule): counter updates BEFORE next frame selection.
+   Selecting the frame winner in Add Score first shows this confirmation
+   with the updated cumulative Frame counter (loser +L, winner -W);
+   only then does "Next frame selection" open the ball + Best of popup,
+   which also shows the same updated counter at its top. The counter
+   never lags behind the next-frame choice. */
+function frameCounterConfirm(m,side,wasFinished){
+  var winner=side==="A"?teamNames(m.teamA):teamNames(m.teamB);
+  var loser=side==="A"?teamNames(m.teamB):teamNames(m.teamA);
+  var loserDelta,winnerDelta;
+  if(m.type==="normal"){ loserDelta=1; winnerDelta=0; }
+  else{
+    var r=bestOfRates(m.n), sf=frameCounterSplitFactor(m,null);
+    loserDelta=r.lost*sf; winnerDelta=r.won*sf;
+  }
+  var newlyFinished=m.type==="bo"&&m.status==="finished"&&!wasFinished;
+  openSheet(sheetHead("Frame counter updated",
+      winner+" won the frame \u00b7 "+loser+" is the loser \u00b7 Score "+
+      teamNames(m.teamA)+" "+m.scoreA+" - "+m.scoreB+" "+teamNames(m.teamB)+
+      " \u00b7 "+matchLabel(m))+
+    frameCountersPanelHTML(m)+
+    '<p class="small" style="text-align:center;line-height:1.6;margin:12px 0 0">This frame: '+
+    '<strong>loser counter +'+fmtFrames(loserDelta)+'</strong> \u00b7 '+
+    (winnerDelta>0?'<strong>winner counter -'+fmtFrames(winnerDelta)+'</strong>'
+      :'<strong>winner counter no change</strong>')+
+    (newlyFinished?'<br><strong>Winning score reached.</strong>':"")+
+    '<br><span class="muted">Counter is updated. Next, choose the next frame.</span></p>'+
+    '<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
+    '<button class="btn primary" data-action="counter-next" data-id="'+m.id+
+      '" data-side="'+side+'" data-was-finished="'+(wasFinished?"1":"0")+'">'+
+      (newlyFinished?"Continue \u2192":"Next frame selection \u2192")+'</button>'+
+    '<button class="btn" data-action="open-match" data-id="'+m.id+'">Back to Add Score</button></div>',
+    "counter-confirm:"+m.id,function(){
+      var mm=matchById(m.id); if(mm) frameCounterConfirm(mm,side,wasFinished); });
+}
 function frameWon(id,side){
   var m=matchById(id); if(!m||!isFrameMatch(m)) return;
   var wasFinished=m.status==="finished";
@@ -2557,8 +2733,8 @@ function frameWon(id,side){
   m.custom=null;               /* any early-checkout choice no longer applies */
   updateMatchStatus(m);
   save(); render();
-  if(m.type==="bo"&&m.status==="finished"&&!wasFinished) winningPopup(m);
-  else nextFramePopup(m,side);
+  /* Counter confirmation FIRST; next frame selection only after it. */
+  frameCounterConfirm(m,side,wasFinished);
 }
 function undoFrame(id){
   var m=matchById(id); if(!m||!m.log.length) return;
@@ -2570,7 +2746,9 @@ function undoFrame(id){
   m.rate=logRate(m,last); m.nextRate=m.rate;
   m.custom=null; updateMatchStatus(m);
   save(); render(); openMatch(id);
-  toast("Last frame removed \u00b7 "+nextFrameText(m));
+  toast("Last frame removed \u00b7 Frame counter: "+teamNames(m.teamA)+" "+
+    frameCounterText(frameCounterValue(m,"A"))+" \u00b7 "+teamNames(m.teamB)+" "+
+    frameCounterText(frameCounterValue(m,"B"))+" \u00b7 "+nextFrameText(m));
 }
 function frameRemove(id,side){
   var m=matchById(id); if(!m||!isFrameMatch(m)) return;
@@ -2586,7 +2764,9 @@ function frameRemove(id,side){
   updateMatchStatus(m);
   save(); render(); openMatch(id);
   toast("Score corrected: "+teamNames(m.teamA)+" "+m.scoreA+" - "+m.scoreB+" "+teamNames(m.teamB)+
-    " \u00b7 "+nextFrameText(m));
+    " \u00b7 Frame counter: "+teamNames(m.teamA)+" "+
+    frameCounterText(frameCounterValue(m,"A"))+" \u00b7 "+teamNames(m.teamB)+" "+
+    frameCounterText(frameCounterValue(m,"B"))+" \u00b7 "+nextFrameText(m));
 }
 /* ---------- multi-player Century scoring ---------- */
 function reopenMatchKeepScroll(id){
@@ -3227,7 +3407,7 @@ function simplePlayerLines(r,ctx){
   if(r.netAmount<0&&parts<=1){
     var advLine=(r.currentFrames<0&&frameAmt<0)
       ?{kind:"advance",label:"Payable by Club: "+rs(Math.abs(r.netAmount))+
-        " \u2014 "+r.name+(rl?" \u2014 "+rl:"")+", "+frameWord(r.currentFrames)+" advance"}
+        " \u2014 "+r.name+(rl?" \u2014 "+rl:"")+", Frame counter -"+frameWord(r.currentFrames)+" advance"}
       :{kind:"advance",label:"Payable by Club: "+rs(Math.abs(r.netAmount))+
         " \u2014 "+r.name+(rl?" \u2014 "+rl:"")+", advance"+(r.prevFrames?" ("+frameWord(r.prevFrames)+")":"")};
     if(r.calc) return [{kind:"head",label:r.name+(rl?" \u2014 "+rl:"")},{kind:"note",label:r.detail||r.calc},advLine];
@@ -3235,11 +3415,12 @@ function simplePlayerLines(r,ctx){
   }
   var lines=[], head=r.name;
   if(r.calc)
-    head=r.name+(rl?" \u2014 "+rl:"")+(r.currentFrames>0?" \u00b7 net +"+frameWord(r.currentFrames)+(rl==="Won"?" (still in advance)":" to pay")
-      :r.currentFrames<0?" \u00b7 net -"+frameWord(r.currentFrames)+(rl==="Won"?" advance":" deducted")
-      :" \u00b7 net 0 frames, settled for match fee");
+    /* Checkout net IS the live frame counter (previous pending below). */
+    head=r.name+(rl?" \u2014 "+rl:"")+(r.currentFrames>0?" \u00b7 Frame counter +"+frameWord(r.currentFrames)+(rl==="Won"?" (still in advance)":" to pay")
+      :r.currentFrames<0?" \u00b7 Frame counter -"+frameWord(r.currentFrames)+(rl==="Won"?" advance":" deducted")
+      :" \u00b7 Frame counter 0 frames, settled for match fee");
   else if(r.currentFrames>0)
-    head=r.name+(rl?" \u2014 "+rl:"")+" \u00b7 "+frameWord(r.currentFrames)+
+    head=r.name+(rl?" \u2014 "+rl:"")+" \u00b7 Frame counter +"+frameWord(r.currentFrames)+
       (ctx.both&&!ctx.normal?" played":" lost");
   else if(r.currentFrames<0)
     head=r.name+(rl?" \u2014 "+rl:"")+" \u00b7 "+frameWord(r.currentFrames)+" deducted";
@@ -4752,6 +4933,16 @@ document.addEventListener("click",function(ev){
   }
   else if(a==="next-ball") setNextBall(id,el.getAttribute("data-b"));
   else if(a==="next-keep") openMatch(id);
+  else if(a==="counter-next"){
+    /* Counter already shown/updated; NOW open next frame selection
+       (or the winning-score popup) with the counter at its top. */
+    var cm=matchById(id);
+    if(cm){
+      if(cm.type==="bo"&&cm.status==="finished"&&el.getAttribute("data-was-finished")!=="1")
+        winningPopup(cm);
+      else nextFramePopup(cm,el.getAttribute("data-side")||"A");
+    }
+  }
   else if(a==="frame-remove") frameRemove(id,el.getAttribute("data-side"));
   else if(a==="checkout-confirm-winner"){
     var mw=matchById(id);
