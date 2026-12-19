@@ -520,13 +520,14 @@ html[data-theme="light"] .sm-summary{border-color:rgba(160,120,20,.45);backgroun
 .bestof-label{min-height:40px;padding:6px 8px;border:0;background:transparent;color:var(--ink);
   font:inherit;font-weight:800;font-size:15px;cursor:pointer}
 .bestof-chip.sel .bestof-label{color:#fff}
-.bestof-chip input{width:60px;min-height:40px;padding:6px 4px;border-radius:999px;text-align:center;
+.bestof-chip input{width:78px;min-height:40px;padding:6px 4px;border-radius:999px;text-align:center;
   font-size:17px;font-weight:900}
 .bestof-chip.sel input{background:#ffffff;color:#0b3d24;border-color:rgba(255,255,255,.7)}
+.bestof-chip input::placeholder{font-size:13.5px;font-weight:800}
 html[data-theme="light"] .bestof-chip{border-color:rgba(10,60,35,.26);background:#ffffff}
 html[data-theme="light"] .bestof-chip.sel{background:var(--grad-felt);border-color:rgba(10,122,66,.4)}
 .bestof-edit{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-/* Century players selection (popup 2, only when Century is selected) */
+/* Century players selection (popup 1, when Century mode is selected) */
 .century-pick-list{border:1.5px solid rgba(255,255,255,.16);border-radius:20px;
   padding:6px 14px;background:var(--glass),var(--surface2)}
 .century-pick-row{display:flex;align-items:center;gap:12px;padding:10px 0;
@@ -1737,7 +1738,7 @@ function startMatchForm(table){
       "Add player", function(){ navTo("players",null); playerForm(null); });
     return;
   }
-  startSel={table:table,step:1,type:"bo",n:3,bestOf:3,bestOfRaw:"3",ball:15,doubles:false,centuryIds:null,centurySource:null,target:100,
+  startSel={table:table,step:1,mode:"singles",type:"normal",n:0,bestOf:0,bestOfRaw:"",ball:15,doubles:false,centuryIds:null,centurySource:null,target:100,
     a:"",b:"",a2:"",b2:"",centuryAdd:""};
   pickerSlot=null; pickerQuery="";
   renderStartForm();
@@ -1794,12 +1795,21 @@ function pickerSlotLabel(slot){
 function startFrameIds(s){
   return (s.doubles?[s.a,s.a2,s.b,s.b2]:[s.a,s.b]).filter(Boolean);
 }
-/* Century players are selected in popup 2 (when Century is chosen),
-   prefilled with the popup 1 players. The list is kept when switching
-   type away and back, and when going back to popup 1. If the popup 1
-   players change and the Century list was never customised (still the
-   old prefill), it is prefilled again from the new popup 1 players. */
+/* Popup 1 mode: "singles" (1 vs 1), "doubles" (2 vs 2) or "century".
+   s.doubles mirrors mode==="doubles" for the frame-rate code, and
+   s.type stays the frame type (normal / bo) for Singles and Doubles. */
+function startIsCentury(s){ return !!s&&s.mode==="century"; }
+/* Century setup lives in popup 1, alongside Singles and Doubles.
+   Entering Century prefills its player list from the 1 vs 1 / 2 vs 2
+   players already picked. The list is kept when switching mode away
+   and back, and when going back from popup 2. If the frame players
+   change and the Century list was never customised (still the old
+   prefill), it is prefilled again from the new frame players. */
 function ensureCenturyIds(s){
+  /* Once Century mode is on, its list is the source of truth: entering
+     Century from Doubles flips s.doubles off, so re-deriving the list
+     from the frame slots here would shrink a 4-player prefill to 2. */
+  if(startIsCentury(s)&&Array.isArray(s.centuryIds)) return;
   var frame=startFrameIds(s);
   if(!Array.isArray(s.centuryIds)){
     s.centuryIds=frame.slice(); s.centurySource=frame.join("|"); return;
@@ -1895,14 +1905,36 @@ function pickPlayer(pid){
     toast(playerName(pid)+" is already selected"); return;
   }
   if(slot==="century-add") startSel.centuryAdd=pid||"";
-  else startSel[slot]=pid||"";
+  else{
+    startSel[slot]=pid||"";
+    /* A partner kept from Doubles must not duplicate a Singles pick. */
+    if(pid&&(slot==="a"||slot==="b")){
+      if(startSel.a2===pid) startSel.a2="";
+      if(startSel.b2===pid) startSel.b2="";
+    }
+  }
   closePlayerPicker(); /* select + collapse inline, same sheet */
 }
-/* Start match is 2 popups: step 1 select players only, step 2 match
-   type + ball options. Each step is its own sheet in the back stack, so
-   back goes step 2 -> step 1 (players kept) -> closed. */
+/* Start match is 2 popups: popup 1 picks the mode — Singles (1 vs 1),
+   Doubles (2 vs 2) or Century (players, decided score and rate are
+   set there) — and popup 2 picks frame type + balls for Singles and
+   Doubles, or shows the Century summary. Each popup is its own sheet
+   in the back stack, so back goes popup 2 -> popup 1 (mode and
+   players kept) -> closed. */
 function validateStartPlayers(){
   var s=startSel;
+  if(startIsCentury(s)){
+    var cids=startCenturyIds(s);
+    if(cids.length<2) return "Minimum 2 players for Century. Add more players above, then start.";
+    if(cids.length>10) return "Maximum 10 players in one Century match.";
+    if(new Set(cids).size!==cids.length) return "The same player cannot be selected twice.";
+    if(!(Math.floor(s.target||0)>=1))
+      return "Enter the decided score to complete (target), for example 100.";
+    var cbusy=cids.filter(function(id){
+      var mm=matchOfPlayer(id); return mm&&mm.status!=="finished"; });
+    if(cbusy.length) return playerName(cbusy[0])+" is already playing.";
+    return "";
+  }
   var need=s.doubles?[["a","Player A"],["a2","Player A2 (partner)"],
                       ["b","Player B"],["b2","Player B2 (partner)"]]
                     :[["a","Player A"],["b","Player B"]];
@@ -1917,10 +1949,12 @@ function validateStartPlayers(){
 }
 function goStartOptions(){
   var err=document.getElementById("sm-err");
+  /* The decided score is typed in popup 1 (Century); read it before
+     validating so a blank or invalid target is caught here. */
+  if(document.getElementById("sm-target")) startSel.target=numVal("sm-target");
   var msg=validateStartPlayers();
   if(msg){ if(err) err.textContent=msg; return; }
   pickerSlot=null; pickerQuery="";
-  ensureCenturyIds(startSel);
   startSel.step=2;
   renderStartForm(true);
 }
@@ -1937,22 +1971,30 @@ function renderStartForm(keep){
      hidden inputs just mirror them for the form. Never read selections
      back from the DOM: back-navigation field restore can hold a stale
      snapshot from before the picker opened. */
-  if(!keep){ s.a=""; s.b=""; s.a2=""; s.b2=""; s.centuryAdd=""; s.centuryIds=null; s.centurySource=null; s.step=1; }
+  if(!keep){ s.a=""; s.b=""; s.a2=""; s.b2=""; s.centuryAdd=""; s.centuryIds=null; s.centurySource=null; s.mode="singles"; s.doubles=false; s.step=1; }
   if(keep&&document.getElementById("sm-target")) s.target=numVal("sm-target")||100;
   if(keep&&document.getElementById("sm-bestof")) s.bestOfRaw=document.getElementById("sm-bestof").value;
   if(s.step===2){ renderStartOptions(); return; }
   var playersHTML='<div class="chips" style="margin-top:12px">'+
-    '<button class="chipbtn'+(!s.doubles?" sel":"")+'" data-action="sm-doubles" data-v="0">Singles (1 vs 1)</button>'+
-    '<button class="chipbtn'+(s.doubles?" sel":"")+'" data-action="sm-doubles" data-v="1">Doubles (2 vs 2)</button></div>'+
-    '<label class="f">Player A'+(s.doubles?" (Team A)":"")+'</label>'+playerField("a","sm-a",s.a)+
-    (s.doubles?'<label class="f">Player A2 (partner)</label>'+playerField("a2","sm-a2",s.a2):"")+
-    '<label class="f">Player B'+(s.doubles?" (Team B)":"")+'</label>'+playerField("b","sm-b",s.b)+
-    (s.doubles?'<label class="f">Player B2 (partner)</label>'+playerField("b2","sm-b2",s.b2):"")+
-    '<div class="btnrow"><button class="btn sm" data-action="sm-add-player">＋ Add a new player here</button></div>'+
-    '<p class="small muted" style="margin:10px 0 0">For Century, select Century in the next step — '+
-    'you can add more players there (minimum 2, maximum 10).</p>';
+    '<button class="chipbtn'+(s.mode==="singles"?" sel":"")+'" data-action="sm-mode" data-v="singles">Singles (1 vs 1)</button>'+
+    '<button class="chipbtn'+(s.mode==="doubles"?" sel":"")+'" data-action="sm-mode" data-v="doubles">Doubles (2 vs 2)</button>'+
+    '<button class="chipbtn'+(s.mode==="century"?" sel":"")+'" data-action="sm-mode" data-v="century">Century</button></div>'+
+    (startIsCentury(s)
+      ?centuryPlayersSectionHTML(s)+
+       '<label class="f" for="sm-target">Decided score to complete (target)</label>'+
+       '<input type="number" id="sm-target" min="1" inputmode="numeric" value="'+(s.target||100)+'">'+
+       '<div class="chips" style="margin-top:9px">'+[50,100,150].map(function(t){
+         return '<button class="chipbtn'+(Number(s.target)===t?" sel":"")+'" data-action="sm-target-chip" data-v="'+t+'">'+t+'</button>';
+       }).join("")+'</div>'+
+       '<p class="small" style="margin:10px 0 0"><strong>Century rate: '+rs(S.settings.centuryRate)+'/min</strong> '+
+       '<span class="muted">(from Settings) · timer starts when the match starts · last player pays per minute.</span></p>'
+      :'<label class="f">Player A'+(s.doubles?" (Team A)":"")+'</label>'+playerField("a","sm-a",s.a)+
+       (s.doubles?'<label class="f">Player A2 (partner)</label>'+playerField("a2","sm-a2",s.a2):"")+
+       '<label class="f">Player B'+(s.doubles?" (Team B)":"")+'</label>'+playerField("b","sm-b",s.b)+
+       (s.doubles?'<label class="f">Player B2 (partner)</label>'+playerField("b2","sm-b2",s.b2):""))+
+    '<div class="btnrow"><button class="btn sm" data-action="sm-add-player">＋ Add a new player here</button></div>';
   openSheet(sheetHead("Start match — "+tableName(s.table),
-      "Step 1 of 2 · Select players"+(offPeakActive()?" · Off-peak / student rate is active":""))+
+      (startIsCentury(s)?"Step 1 of 2 · Century setup":"Step 1 of 2 · Select players")+(offPeakActive()?" · Off-peak / student rate is active":""))+
     playersHTML+
     '<div id="sm-err" class="small" style="color:var(--red);margin-top:8px"></div>'+
     '<div class="btnrow sheet-foot"><button class="btn" data-action="close-sheet">Cancel</button>'+
@@ -1969,21 +2011,21 @@ function validBestOf(v){
 }
 function bestOfBlank(v){ return String(v==null?"":v).trim()===""; }
 /* True when Best of is the chosen type but its box is blank, so the
-   match counts as Normal Frames (explicit Single/Century/Normal
+   match counts as Normal Frames (explicit Single/Normal
    choices are not overridden by a blank box). */
 function startBlankBestOf(s){
   return s.type==="bo"&&s.n!==1&&s.bestOfRaw!=null&&bestOfBlank(s.bestOfRaw);
 }
 function startTypeLabel(s){
-  if(s.type==="century") return "Century / Time";
+  if(startIsCentury(s)) return "Century";
   if(s.type==="normal"||startBlankBestOf(s)) return "Normal Frames";
   if(s.n===1) return "Single Frame";
   return validBestOf(s.bestOfRaw==null?s.n:s.bestOfRaw)?"Best of "+s.n:"Best of —";
 }
 function startRuleHTML(s){
   var rate=frameRateFor(s.table,s.ball,s.doubles);
-  if(s.type==="century")
-    return "Century rule: <strong>minimum 2 players, maximum 10 players</strong>, decided score to complete (target) below. "+
+  if(startIsCentury(s))
+    return "Century rule: <strong>minimum 2 players, maximum 10 players</strong>, decided score to complete (target) set in the previous step. "+
       "Each player has his own score card. <strong>Click a player's card</strong> to open it, mark the current break with "+
       "<strong>+2 to +7 and +10</strong>, then press <strong>Submit</strong> to add that break to his previous total score. "+
       "Whoever reaches the target on Submit is marked <strong>Winner</strong> and stops. "+
@@ -2010,37 +2052,30 @@ function startRuleHTML(s){
 }
 function startSummarySub(s){
   var rate=frameRateFor(s.table,s.ball,s.doubles);
-  return startTypeLabel(s)+(s.type==="century"
+  return startTypeLabel(s)+(startIsCentury(s)
       ?" · "+startCenturyIds(s).length+" players · Target "+(s.target||100)+" · "+
         rs(S.settings.centuryRate)+"/min · last player pays"
       :" · "+s.ball+" Ball · "+rs(rate)+"/frame");
 }
-/* Typing in the Best of box: an odd number selects Best-of, a blank
-   box selects Normal Frames, anything else (even, 1, invalid) stays
-   Best-of with an error and Start blocked. Rule + summary update live
-   in place (no re-render, so the keyboard and cursor stay), except
-   leaving Century, where the ball options must replace the target. */
+/* Typing in the Best of box (popup 2, Singles/Doubles): an odd number
+   selects Best-of, a blank box selects Normal Frames, anything else
+   (even, 1, invalid) stays Best-of with an error and Start blocked.
+   Rule + summary update live in place (no re-render, so the keyboard
+   and cursor stay). */
 function onBestOfInput(value){
   var s=startSel; if(!s) return;
-  var wasCentury=s.type==="century";
   var blank=bestOfBlank(value);
   s.bestOfRaw=value;
   s.type=blank?"normal":"bo";
   var n=validBestOf(value);
   if(n){ s.bestOf=n; s.n=n; }
-  if(wasCentury){
-    pickerSlot=null; pickerQuery="";
-    renderStartForm(true);
-    var bi=document.getElementById("sm-bestof");
-    if(bi){ bi.focus(); try{ bi.setSelectionRange(bi.value.length,bi.value.length); }catch(e){} }
-    return;
-  }
+  else { s.bestOf=0; s.n=0; } /* blank = Normal; even/invalid = no Best-of number */
   var errEl=document.getElementById("sm-bestof-err");
   if(errEl) errEl.textContent=(blank||n)?"":"Enter odd number (3, 5, 7, 9...)";
   var hintEl=document.getElementById("sm-bestof-hint");
   if(hintEl) hintEl.textContent=blank
-    ?"Best of is blank — this match will count as Normal Frames."
-    :"Leave Best of blank = Normal Frames.";
+    ?"Best of box is blank — Blank = Normal Frames."
+    :"Blank = Normal Frames. Odd number = Best of that number.";
   var smErr=document.getElementById("sm-err");
   if(smErr&&(blank||n)) smErr.textContent="";
   document.querySelectorAll("[data-sm-type-chip]").forEach(function(el){
@@ -2051,12 +2086,14 @@ function onBestOfInput(value){
   var subEl=document.getElementById("sm-summary-sub");
   if(subEl) subEl.textContent=startSummarySub(s);
 }
-/* Century players selection, shown in popup 2 only when Century is
-   selected: prefilled list with remove, inline searchable add field
-   and an Add more players button. Minimum 2, maximum 10. */
+/* Century players selection, shown in popup 1 when Century mode is
+   selected: player list with remove, inline searchable add field and
+   an Add more players button. Minimum 2, maximum 10. */
 function centuryPlayersSectionHTML(s){
   var ids=startCenturyIds(s);
-  var canRemove=ids.length>2;
+  /* Remove is disabled at exactly 2 players (the minimum); below 2 it
+     stays available so a wrong first pick can still be corrected. */
+  var canRemove=ids.length!==2;
   var rows=ids.map(function(pid){
     var pl=playerById(pid), info=playerBalanceInfo(pid);
     return '<div class="century-pick-row">'+
@@ -2067,6 +2104,9 @@ function centuryPlayersSectionHTML(s){
       (canRemove?"":" disabled")+' aria-label="Remove '+esc(pl.name)+' from Century"'+
       (canRemove?"":' title="Minimum 2 players"')+'>Remove</button></div>';
   }).join("");
+  if(!ids.length)
+    rows='<div class="century-pick-row"><span class="muted small">No players selected yet — '+
+      'add players below (minimum 2, maximum 10).</span></div>';
   var addHTML=ids.length>=10
     ?'<p class="small" style="margin:12px 0 0"><strong>Maximum 10 players</strong> '+
      '<span class="muted">in one Century match. Remove a player to add another.</span></p>'
@@ -2086,46 +2126,61 @@ function centuryPlayersSectionHTML(s){
 }
 function renderStartOptions(){
   var s=startSel;
-  if(s.bestOfRaw==null) s.bestOfRaw=String(s.bestOf||3);
-  if(startBlankBestOf(s)) s.type="normal"; /* blank Best of = Normal Frames */
+  if(startIsCentury(s)){
+    /* Century was fully set up in popup 1; popup 2 only summarises
+       the players, decided score and per-minute rate before starting.
+       No ball choice and no frame type here. */
+    var cids=startCenturyIds(s);
+    var crows=cids.map(function(pid){
+      var pl=playerById(pid), info=playerBalanceInfo(pid);
+      return '<div class="century-pick-row">'+
+        '<span class="avatar" aria-hidden="true">'+esc(pl.name.charAt(0).toUpperCase())+'</span>'+
+        '<span class="cp-main"><span class="cp-name">'+esc(pl.name)+'</span>'+
+        '<span class="cp-sub"><span class="badge '+info.cls+'">'+esc(info.text)+'</span></span></span></div>';
+    }).join("");
+    openSheet(sheetHead("Match options — "+tableName(s.table),
+        "Step 2 of 2 · Century summary"+(offPeakActive()?" · Off-peak / student rate is active":""))+
+      '<label class="f">Century players ('+cids.length+' selected)</label>'+
+      '<div class="century-pick-list">'+crows+'</div>'+
+      '<div class="sm-summary"><div class="ss-main">'+esc(cids.map(playerName).join(", "))+'</div>'+
+      '<div class="small muted" id="sm-summary-sub" style="margin-top:3px">'+esc(startSummarySub(s))+'</div></div>'+
+      '<div class="notice" id="sm-rule" style="margin-top:14px">'+startRuleHTML(s)+'</div>'+
+      '<div id="sm-err" class="small" style="color:var(--red);margin-top:8px"></div>'+
+      '<div class="btnrow sheet-foot"><button class="btn" data-action="sm-back">← Back</button>'+
+      '<button class="btn primary" data-action="sm-start">▶ Start match</button></div>',
+      "start-match-options:"+s.table,function(){ if(startSel){ startSel.step=2; renderStartForm(true); } });
+    return;
+  }
+  if(s.bestOfRaw==null) s.bestOfRaw=""; /* Best of box starts BLANK, never prefilled */
+  if(startBlankBestOf(s)){ s.type="normal"; s.n=0; } /* blank Best of = Normal Frames */
   var boSel=s.type==="bo"&&s.n!==1;
-  var boErr=boSel&&!validBestOf(s.bestOfRaw)?"Enter odd number (3, 5, 7, 9...)":"";
-  var boHint=(s.type==="normal"&&bestOfBlank(s.bestOfRaw))
-    ?"Best of is blank — this match will count as Normal Frames."
-    :"Leave Best of blank = Normal Frames.";
+  var boErr=(!(s.type==="bo"&&s.n===1)&&!bestOfBlank(s.bestOfRaw)&&!validBestOf(s.bestOfRaw))
+    ?"Enter odd number (3, 5, 7, 9...)":"";
+  var boHint=(s.type==="bo"&&s.n===1)
+    ?"Single Frame selected — Best of box is blank. Type an odd number to make it Best of."
+    :bestOfBlank(s.bestOfRaw)
+      ?"Best of box is blank — Blank = Normal Frames."
+      :"Blank = Normal Frames. Odd number = Best of that number.";
   var teamA=s.doubles?[s.a,s.a2]:[s.a], teamB=s.doubles?[s.b,s.b2]:[s.b];
-  var summaryMain=s.type==="century"
-    ? esc(startCenturyIds(s).map(playerName).join(", "))
-    : esc(teamNames(teamA))+" vs "+esc(teamNames(teamB));
+  var summaryMain=esc(teamNames(teamA))+" vs "+esc(teamNames(teamB));
   openSheet(sheetHead("Match options — "+tableName(s.table),
-      (s.type==="century"?"Step 2 of 2 · Century players and target":"Step 2 of 2 · Match type and balls")+(offPeakActive()?" · Off-peak / student rate is active":""))+
+      "Step 2 of 2 · Match type and balls"+(offPeakActive()?" · Off-peak / student rate is active":""))+
     '<label class="f">Match type</label><div class="chips">'+
     '<button class="chipbtn'+(s.type==="normal"?" sel":"")+'" data-action="sm-normal" data-sm-type-chip="normal">Normal Frames</button>'+
     '<button class="chipbtn'+(s.type==="bo"&&s.n===1?" sel":"")+'" data-action="sm-single" data-sm-type-chip="single">Single Frame</button>'+
     '<span class="bestof-chip'+(boSel?" sel":"")+'" data-sm-type-chip="bestof">'+
       '<button type="button" class="bestof-label" data-action="sm-bestof">Best of</button>'+
       '<input type="text" id="sm-bestof" inputmode="numeric" pattern="[0-9]*" autocomplete="off" '+
-        'value="'+esc(s.bestOfRaw)+'" aria-label="Best of how many frames, odd number 3, 5, 7, 9. Leave blank for Normal Frames">'+
-    '</span>'+
-    '<button class="chipbtn'+(s.type==="century"?" sel":"")+'" data-action="sm-century" data-sm-type-chip="century">Century / Time</button></div>'+
-    (s.type==="century"?""
-      :'<div id="sm-bestof-err" class="small" style="color:var(--red);margin-top:7px">'+esc(boErr)+'</div>'+
-       '<div id="sm-bestof-hint" class="small muted" style="margin-top:7px">'+esc(boHint)+'</div>')+
-    (s.type!=="century"
-      ?'<label class="f">First frame balls</label><div class="ballrow">'+
-        [6,10,15].map(function(b){
-          return '<button class="ballbtn'+(s.ball===b?" sel":"")+'" data-action="sm-ball" data-b="'+b+
-            '" aria-pressed="'+(s.ball===b?"true":"false")+'"><span class="bb-n">'+b+'</span>'+
-            '<span class="bb-l">BALL</span><span class="bb-r">'+rs(frameRateFor(s.table,b,s.doubles))+'/frame</span></button>';
-        }).join("")+'</div>'
-      :centuryPlayersSectionHTML(s)+
-        '<label class="f" for="sm-target">Decided score to complete (target)</label>'+
-        '<input type="number" id="sm-target" min="1" inputmode="numeric" value="'+(s.target||100)+'">'+
-        '<div class="chips" style="margin-top:9px">'+[50,100,150].map(function(t){
-          return '<button class="chipbtn'+(Number(s.target)===t?" sel":"")+'" data-action="sm-target-chip" data-v="'+t+'">'+t+'</button>';
-        }).join("")+'</div>'+
-        '<p class="small" style="margin:10px 0 0"><strong>Century rate: '+rs(S.settings.centuryRate)+'/min</strong> '+
-        '<span class="muted">(from Settings) · timer starts when the match starts · last player pays per minute.</span></p>')+
+        'value="'+esc(s.bestOfRaw)+'" placeholder="Odd no." aria-label="Best of how many frames, odd number 3, 5, 7, 9. Leave blank for Normal Frames">'+
+    '</span></div>'+
+    '<div id="sm-bestof-err" class="small" style="color:var(--red);margin-top:7px">'+esc(boErr)+'</div>'+
+    '<div id="sm-bestof-hint" class="small muted" style="margin-top:7px">'+esc(boHint)+'</div>'+
+    '<label class="f">First frame balls</label><div class="ballrow">'+
+    [6,10,15].map(function(b){
+      return '<button class="ballbtn'+(s.ball===b?" sel":"")+'" data-action="sm-ball" data-b="'+b+
+        '" aria-pressed="'+(s.ball===b?"true":"false")+'"><span class="bb-n">'+b+'</span>'+
+        '<span class="bb-l">BALL</span><span class="bb-r">'+rs(frameRateFor(s.table,b,s.doubles))+'/frame</span></button>';
+    }).join("")+'</div>'+
     '<div class="sm-summary"><div class="ss-main">'+summaryMain+'</div>'+
     '<div class="small muted" id="sm-summary-sub" style="margin-top:3px">'+esc(startSummarySub(s))+'</div></div>'+
     '<div class="notice" id="sm-rule" style="margin-top:14px">'+startRuleHTML(s)+'</div>'+
@@ -2138,13 +2193,13 @@ function doStartMatch(){
   var s=startSel, a=s.a||"", b=s.b||"";
   var a2=s.doubles?(s.a2||""):"", b2=s.doubles?(s.b2||""):"";
   var err=document.getElementById("sm-err");
-  if(s.type==="century"){
+  if(startIsCentury(s)){
     var cids=startCenturyIds(s).slice();
-    var target=Math.floor(document.getElementById("sm-target")?numVal("sm-target"):(s.target||100));
-    if(cids.length<2){ err.textContent="Minimum 2 players for Century. Add more players above, then start."; return; }
+    var target=Math.floor(s.target||0); /* decided score set in popup 1 */
+    if(cids.length<2){ err.textContent="Minimum 2 players for Century. Go Back and add more players, then start."; return; }
     if(cids.length>10){ err.textContent="Maximum 10 players in one Century match."; return; }
     if(new Set(cids).size!==cids.length){ err.textContent="The same player cannot be selected twice."; return; }
-    if(!(target>=1)){ err.textContent="Enter the decided score to complete (target), for example 100."; return; }
+    if(!(target>=1)){ err.textContent="Go Back and enter the decided score to complete (target), for example 100."; return; }
     var cbusy=cids.filter(function(id){ var mm=matchOfPlayer(id); return mm&&mm.status!=="finished"; });
     if(cbusy.length){ err.textContent=playerName(cbusy[0])+" is already playing."; return; }
     var cm={id:uid(),table:s.table,type:"century",n:0,ball:15,doubles:false,
@@ -2162,19 +2217,24 @@ function doStartMatch(){
     openMatch(cm.id);
     return;
   }
-  if(s.type==="bo"&&s.n!==1){
+  if(!(s.type==="bo"&&s.n===1)){
+    /* Best of box decides strictly (Single Frame excepted):
+       BLANK = Normal Frames, odd 3+ = Best of that number with
+       per-frame charging, even/invalid is rejected. */
     var boRaw=document.getElementById("sm-bestof")
       ?document.getElementById("sm-bestof").value:s.bestOfRaw;
     s.bestOfRaw=boRaw;
     if(bestOfBlank(boRaw)){
-      s.type="normal"; /* blank Best of starts as Normal Frames */
+      s.type="normal"; s.n=0; s.bestOf=0; /* blank Best of starts as Normal Frames */
     }else{
       var boN=validBestOf(boRaw);
-      if(!boN){ err.textContent="Enter odd number (3, 5, 7, 9...)";
+      if(!boN){ err.textContent="Enter odd number (3, 5, 7, 9...), or leave Best of blank for Normal Frames.";
         var boErrEl=document.getElementById("sm-bestof-err");
         if(boErrEl) boErrEl.textContent="Enter odd number (3, 5, 7, 9...)";
+        var boFocus=document.getElementById("sm-bestof");
+        if(boFocus) boFocus.focus();
         return; }
-      s.bestOf=boN; s.n=boN;
+      s.type="bo"; s.bestOf=boN; s.n=boN;
     }
   }
   var ids=[a,b].concat(s.doubles?[a2,b2]:[]);
@@ -2356,15 +2416,16 @@ function popupHead(title,sub,id){
 }
 /* Best of editor in the Next frame popup, shown clearly ABOVE the
    ball buttons (no scrolling) for frame matches: Normal Frames and
-   Best-of (not Century, not Single Frame). Prefilled with the current
-   Best-of number, or BLANK for Normal Frames. Blank rule here too:
+   Best-of (not Century, not Single Frame). The box is ALWAYS BLANK
+   when the popup opens; the current match type is shown as helper
+   text beside it (e.g. "Current: Best of 5"). Blank rule here too:
    blank = Normal Frames. The pending choice applies together with
    the ball choice on Keep / ball tap, and before checkout on
-   Finish / Checkout. Odd 3+ = Best of that number; even/invalid is
-   rejected and blocks the choice. */
+   Finish / Checkout. Odd 3+ = Best of that number, charged strictly
+   per-frame; even/invalid is rejected and blocks the choice. */
 function nextBestOfRuleText(m,value){
   if(bestOfBlank(value))
-    return "Normal Frames: each player pays for the frames he lost.";
+    return "Blank = Normal Frames: each player pays for the frames he lost.";
   var n=validBestOf(value);
   if(!n) return "";
   var r=bestOfRates(n);
@@ -2374,14 +2435,15 @@ function nextBestOfRuleText(m,value){
 function bestOfEditHTML(m){
   if(m.type==="century"||(m.type==="bo"&&m.n===1)) return "";
   if(m.type!=="bo"&&m.type!=="normal") return "";
-  var value=m.type==="bo"?String(m.n):"";
+  var value=""; /* box opens BLANK every time; current type is helper text */
   return '<div style="margin-top:14px">'+
-    '<div class="bestof-edit"><span class="bestof-chip'+(value?" sel":"")+'" id="nf-bestof-chip">'+
+    '<div class="bestof-edit"><span class="bestof-chip" id="nf-bestof-chip">'+
     '<span class="bestof-label">Best of</span>'+
     '<input type="text" id="nf-bestof" data-id="'+m.id+'" inputmode="numeric" pattern="[0-9]*" '+
-      'autocomplete="off" value="'+value+'" placeholder="—" '+
+      'autocomplete="off" value="" placeholder="Odd no." '+
       'aria-label="Best of how many frames, odd number 3, 5, 7, 9. Leave blank for Normal Frames"></span>'+
-    '<span class="small"><strong>Blank = Normal Frames</strong></span></div>'+
+    '<span class="small">Current: <strong>'+esc(matchLabel(m))+'</strong> — '+
+    '<strong>Blank = Normal Frames</strong></span></div>'+
     '<div class="small muted" id="nf-bestof-rule" style="margin-top:7px">'+
       esc(nextBestOfRuleText(m,value))+
       ' Applies on Keep, ball choice or Finish / Checkout.</div>'+
@@ -2469,7 +2531,8 @@ function nextFramePopup(m,side){
 function winningPopup(m){
   openSheet(popupHead("Winning score reached",
       teamNames(m.winnerSide==="A"?m.teamA:m.teamB)+" leads "+m.scoreA+"-"+m.scoreB+" \u00b7 "+matchLabel(m),m.id)+
-    '<p style="line-height:1.55" id="nf-win-formula">'+winningFormulaHTML(m)+'</p>'+
+    '<p style="line-height:1.55" id="nf-win-formula">'+
+    winningFormulaHTML(m,(m.type==="bo"&&m.n!==1)?0:null)+'</p>'+
     bestOfEditHTML(m)+
     '<div class="btnrow" style="flex-direction:column;align-items:stretch">'+
     '<button class="btn gold" data-action="checkout" data-id="'+m.id+'">Finish / Checkout</button>'+
@@ -4369,7 +4432,8 @@ function viewSettings(){
         '</div><div class="rdesc">'+desc+'</div></div>';}).join("")+
     '<div class="rule"><div class="rname">Best of (any odd number)</div>'+
     '<div class="rdesc">Type any odd number 3 or above in the Best of box (3, 5, 7, 9, 11, 13...), '+
-    'or leave the box blank to start as Normal Frames. '+
+    'The box is blank by default in Start match and Next frame: blank = Normal Frames, '+
+    'an odd number = Best of that number. '+
     'Frame lost +(n+1)/2, frame won -(n-1)/2. Even numbers are not accepted.</div></div>'+
     '<div class="rule"><div class="rname">Century</div>'+
     '<div class="rdesc">Last player pays per minute.</div></div>'+
@@ -4572,23 +4636,43 @@ document.addEventListener("click",function(ev){
   else if(a==="back-players"){ navTo("players",null); }
   else if(a==="record-payment") paymentForm(id);
   else if(a==="save-payment") savePayment(id);
-  else if(a==="sm-doubles"){ startSel.doubles=el.getAttribute("data-v")==="1";
-    if(!startSel.doubles){ startSel.a2=""; startSel.b2=""; } renderStartForm(true); }
-  else if(a==="sm-single"){ pickerSlot=null; pickerQuery=""; startSel.type="bo"; startSel.n=1; renderStartForm(true); }
-  else if(a==="sm-bestof"){ startSel.type="bo";
-    startSel.n=validBestOf(startSel.bestOfRaw)||startSel.bestOf||3;
-    if(bestOfBlank(startSel.bestOfRaw)){
-      /* Tapping "Best of" after clearing the box restores the last
-         odd number; clearing it again returns to Normal Frames. */
-      startSel.bestOfRaw=String(startSel.n);
-      var boBox=document.getElementById("sm-bestof");
-      if(boBox) boBox.value=startSel.bestOfRaw;
+  else if(a==="sm-mode"){
+    var smMode=el.getAttribute("data-v");
+    pickerSlot=null; pickerQuery="";
+    if(smMode==="century"&&startSel.mode!=="century")
+      ensureCenturyIds(startSel); /* prefill from the 1 vs 1 / 2 vs 2 picks, before the doubles flag changes */
+    if(smMode!=="century"&&startSel.mode==="century"){
+      /* Keep the Century players where sensible: fill empty frame slots. */
+      var smCids=startCenturyIds(startSel);
+      if(!startSel.a&&smCids[0]) startSel.a=smCids[0];
+      if(!startSel.b&&smCids[1]) startSel.b=smCids[1];
+      if(smMode==="doubles"){
+        if(!startSel.a2&&smCids[2]) startSel.a2=smCids[2];
+        if(!startSel.b2&&smCids[3]) startSel.b2=smCids[3];
+      }
     }
-    renderStartForm(true);
-    setTimeout(function(){ var bi=document.getElementById("sm-bestof");
-      if(bi){ bi.focus(); try{ bi.select(); }catch(e){} } },60); }
-  else if(a==="sm-normal"){ pickerSlot=null; pickerQuery=""; startSel.type="normal"; renderStartForm(true); }
-  else if(a==="sm-century"){ pickerSlot=null; pickerQuery=""; ensureCenturyIds(startSel); startSel.type="century"; renderStartForm(true); }
+    startSel.mode=smMode;
+    startSel.doubles=(smMode==="doubles");
+    if(smMode==="doubles"){
+      /* Partners kept from before must not duplicate Player A/B. */
+      if(startSel.a2&&(startSel.a2===startSel.a||startSel.a2===startSel.b)) startSel.a2="";
+      if(startSel.b2&&(startSel.b2===startSel.a||startSel.b2===startSel.b||startSel.b2===startSel.a2)) startSel.b2="";
+    }
+    renderStartForm(true); }
+  else if(a==="sm-single"){ pickerSlot=null; pickerQuery="";
+    startSel.type="bo"; startSel.n=1; startSel.bestOf=0; startSel.bestOfRaw="";
+    var smBoxS=document.getElementById("sm-bestof"); if(smBoxS) smBoxS.value="";
+    renderStartForm(true); }
+  else if(a==="sm-bestof"){
+    /* Tapping "Best of" only focuses the box — it never fills a
+       number in. Blank stays Normal Frames until an odd number
+       is typed. */
+    var boBox=document.getElementById("sm-bestof");
+    if(boBox){ boBox.focus(); try{ boBox.select(); }catch(e){} } }
+  else if(a==="sm-normal"){ pickerSlot=null; pickerQuery="";
+    startSel.type="normal"; startSel.n=0; startSel.bestOf=0; startSel.bestOfRaw="";
+    var smBoxN=document.getElementById("sm-bestof"); if(smBoxN) smBoxN.value="";
+    renderStartForm(true); }
   else if(a==="sm-ball"){ startSel.ball=Number(el.getAttribute("data-b")); renderStartForm(true); }
   else if(a==="sm-next") goStartOptions();
   else if(a==="sm-back") backToStartPlayers();
@@ -4611,7 +4695,7 @@ document.addEventListener("click",function(ev){
   }
   else if(a==="sm-century-remove"){
     ensureCenturyIds(startSel);
-    if(startSel.centuryIds.length<=2){
+    if(startSel.centuryIds.length===2){
       var rErr=document.getElementById("sm-century-err");
       if(rErr) rErr.textContent="Minimum 2 players for Century.";
       toast("Minimum 2 players for Century"); return; }
@@ -4625,11 +4709,16 @@ document.addEventListener("click",function(ev){
     window._afterAddPlayer=function(np){
       if(startSel&&np){
         startSel.step=1;
-        var slots=startSel.doubles?["a","a2","b","b2"]:["a","b"], filled=false;
-        for(var i=0;i<slots.length;i++)
-          if(!startSel[slots[i]]){ startSel[slots[i]]=np.id; filled=true; break; }
-        /* If all frame slots were filled, the new player can be
-           added in popup 2 under Century / Add more players. */
+        if(startIsCentury(startSel)){
+          ensureCenturyIds(startSel);
+          if(startSel.centuryIds.length<10&&startSel.centuryIds.indexOf(np.id)<0)
+            startSel.centuryIds.push(np.id);
+          else startSel.centuryAdd=np.id;
+        }else{
+          var slots=startSel.doubles?["a","a2","b","b2"]:["a","b"];
+          for(var i=0;i<slots.length;i++)
+            if(!startSel[slots[i]]){ startSel[slots[i]]=np.id; break; }
+        }
       }
       renderStartForm(true);
     };
@@ -4904,12 +4993,8 @@ document.addEventListener("click",function(ev){
       }, true);
   }
 });
-document.addEventListener("focusin",function(ev){
-  /* Focusing the Best of box selects Best-of, or Normal Frames
-     when the box is blank. */
-  if(ev.target.id==="sm-bestof"&&startSel&&!(startSel.type==="bo"&&startSel.n!==1))
-    onBestOfInput(ev.target.value);
-});
+/* Focusing the Best of box changes nothing: blank stays Normal
+   Frames (or Single Frame) until an odd number is typed. */
 document.addEventListener("input",function(ev){
   if(ev.target.id==="sm-bestof") onBestOfInput(ev.target.value);
   if(ev.target.id==="nf-bestof") onNextBestOfInput(ev.target);
@@ -5015,6 +5100,9 @@ setInterval(function(){
     console.assert(r.lost===c[1]&&r.won===c[2],
       "Best of "+c[0]+" per-frame rates check failed",r);
   });
+  console.assert(bestOfBlank("")&&bestOfBlank("  ")&&validBestOf("")===0&&
+    validBestOf("4")===0&&validBestOf("1")===0&&validBestOf("5")===5&&validBestOf(" 7 ")===7,
+    "Best of blank/even/odd validation check failed");
   console.assert(bestOfCalcText(3,0,4)==="Best of 3: 4 lost x2 - 0 won x1 = 8 frames"&&
     bestOfCalcText(3,4,0)==="Best of 3: 0 lost x2 - 4 won x1 = -4 frames",
     "Best-of calculation text check failed");
