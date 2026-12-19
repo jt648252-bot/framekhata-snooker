@@ -2654,6 +2654,16 @@ function openMatch(id){
           rs(canteenTotalFor(m,null))+'</span></div>':"")+
       '<div class="line total"><span>Canteen total on this table</span><span>'+rs(canteenTotal)+'</span></div></div>';
   }
+  /* Running Century only: one button to add a player mid-game.
+     Hidden once the Century is finished (loser decided, timer
+     stopped); disabled at the maximum of 10 players. */
+  if(isMultiCentury(m)&&m.status!=="finished"&&!m.loserId&&!m.finishedAt){
+    var centuryFull=m.centuryPlayers.length>=10;
+    body+='<div class="btnrow"><button class="btn gold block" data-action="century-add-player" data-id="'+m.id+'"'+
+      (centuryFull?' disabled title="Maximum 10 players in one Century match"':"")+
+      ' aria-label="Add player to running Century">＋ Add player</button></div>'+
+      (centuryFull?'<p class="small muted" style="margin:8px 0 0;text-align:center"><strong>Maximum 10 players</strong> in one Century match.</p>':"");
+  }
   body+='<div class="btnrow">'+
     (isFrameMatch(m)&&m.log.length?'<button class="btn" data-action="undo-frame" data-id="'+m.id+'">↩ Undo last frame</button>':"")+
     (isMultiCentury(m)&&(m.centuryLog||[]).length?'<button class="btn" data-action="century-undo" data-id="'+m.id+'">↩ Undo last break</button>':"")+
@@ -3112,7 +3122,13 @@ function centuryUndo(id){
   var last=m.centuryLog.pop();
   var wasFinishedAt=m.finishedAt;
   if(last.prev){
-    m.centuryPlayers=last.prev.players;
+    /* A player added mid-game after this break was submitted is not
+       in the snapshot — undoing the break must not remove him. */
+    var addedLater=m.centuryPlayers.filter(function(cp){
+      return !last.prev.players.some(function(x){return x.playerId===cp.playerId;});
+    });
+    m.centuryPlayers=last.prev.players.concat(addedLater);
+    m.teamA=m.centuryPlayers.map(function(cp){return cp.playerId;});
     m.status=last.prev.status;
     m.loserId=last.prev.loserId;
     m.finishedAt=last.prev.finishedAt;
@@ -3131,6 +3147,126 @@ function centuryUndo(id){
   if(wasFinishedAt&&!m.finishedAt) m.start+=Math.max(0,Date.now()-wasFinishedAt);
   save(); render(); reopenMatchKeepScroll(id);
   toast("Undone: "+playerName(last.playerId)+" break "+(last.break||last.points)+" removed");
+}
+/* Add a player to a RUNNING Century: searchable list of existing
+   players (players already in this Century, and players busy in
+   another running match, are shown disabled) plus a new-player name
+   box. The added player joins immediately at 0 / target, Playing,
+   no breaks — his card, canteen ordering, Winner/Loser and checkout
+   all work from centuryPlayers like everyone else. The timer
+   (m.start) and existing scores/breaks are never touched. */
+var centuryAddQuery="";
+function centuryAddListHTML(m,query){
+  var q=String(query||"").trim().toLowerCase();
+  var list=S.players.slice()
+    .sort(function(x,y){return x.name.localeCompare(y.name);})
+    .filter(function(pl){ return !q||pl.name.toLowerCase().indexOf(q)>=0; });
+  if(!list.length)
+    return '<div class="picker-empty"><span class="ic" aria-hidden="true">🔍</span>'+
+      'No player found'+(q?' for "'+esc(String(query).trim())+'"':"")+
+      '<br><span class="small">Add him as a new player below.</span></div>';
+  return list.map(function(pl){
+    var info=playerBalanceInfo(pl.id);
+    var inCentury=!!centuryEntry(m,pl.id);
+    var busyMatch=inCentury?null:matchOfPlayer(pl.id);
+    var busy=!!busyMatch&&busyMatch.status!=="finished";
+    var disabled=inCentury||busy;
+    return '<button type="button" class="picker-row" data-action="century-add-pick" data-id="'+m.id+
+      '" data-player="'+pl.id+'"'+(disabled?" disabled":"")+
+      ' aria-label="'+esc(pl.name)+", "+esc(info.text)+
+      (inCentury?", already in this Century":busy?", already playing":"")+'">'+
+      '<span class="avatar" aria-hidden="true">'+esc(pl.name.charAt(0).toUpperCase())+'</span>'+
+      '<span class="pk-main"><span class="pk-name">'+esc(pl.name)+'</span>'+
+      '<span class="pk-sub"><span class="badge '+info.cls+'">'+esc(info.text)+'</span>'+
+      (inCentury?' <span class="badge b-closed">Already in Century</span>'
+        :busy?' <span class="badge b-closed">Already playing</span>':"")+
+      '</span></span></button>';
+  }).join("");
+}
+function centuryAddPlayerForm(id){
+  var m=matchById(id);
+  if(!m||!isMultiCentury(m)) return;
+  if(m.status==="finished"||m.loserId||m.finishedAt){
+    toast("Century is finished — no player can be added now");
+    openMatch(id); return;
+  }
+  if(m.centuryPlayers.length>=10){
+    toast("Maximum 10 players in one Century match");
+    openMatch(id); return;
+  }
+  openSheet(sheetHead("Add player — running Century",
+      tableName(m.table)+" · Century · Target "+m.target+" · "+
+      m.centuryPlayers.length+" players now (maximum 10)")+
+    '<p class="small muted" style="margin:12px 0 0">The new player joins <strong>immediately at 0 / '+m.target+
+    ', Playing</strong>, with no breaks. The <strong>timer keeps running</strong> and existing '+
+    'players’ scores and breaks stay unchanged. He can mark breaks, order canteen, '+
+    'become Winner or Loser, and is included at checkout.</p>'+
+    '<label class="f" for="century-add-search">Select existing player</label>'+
+    '<div class="searchbar picker-search"><span aria-hidden="true">🔍</span>'+
+    '<input type="text" id="century-add-search" placeholder="Search player..." autocomplete="off" '+
+    'value="'+esc(centuryAddQuery)+'" aria-label="Search player"></div>'+
+    '<div class="picker-list" id="century-add-list" role="listbox" aria-label="Players">'+
+    centuryAddListHTML(m,centuryAddQuery)+'</div>'+
+    '<label class="f" for="century-add-name">Or add a new player</label>'+
+    '<input type="text" id="century-add-name" placeholder="New player name" autocomplete="off">'+
+    '<div id="century-add-err" class="small" style="color:var(--red);margin-top:8px"></div>'+
+    '<div class="btnrow"><button class="btn primary block" data-action="century-add-new" data-id="'+id+
+    '">＋ Add new player</button></div>'+
+    '<div class="btnrow sheet-foot"><button class="btn block" data-action="open-match" data-id="'+id+
+    '">← Back to Century</button></div>',
+    "century-add-player:"+id,function(){ centuryAddPlayerForm(id); });
+  setTimeout(function(){
+    var el=document.getElementById("century-add-search");
+    if(el){ try{ el.focus({preventScroll:true}); }catch(e){ el.focus(); } }
+  },60);
+}
+/* Returns an error message, or "" after adding the player. */
+function addPlayerToRunningCentury(id,pid){
+  var m=matchById(id);
+  if(!m||!isMultiCentury(m)) return "Match not found.";
+  if(m.status==="finished"||m.loserId||m.finishedAt)
+    return "Century is finished — no player can be added now.";
+  if(!playerById(pid)) return "Player not found.";
+  if(centuryEntry(m,pid)) return playerName(pid)+" is already in this Century.";
+  if(m.centuryPlayers.length>=10) return "Maximum 10 players in one Century match.";
+  var busy=matchOfPlayer(pid);
+  if(busy&&busy.status!=="finished") return playerName(pid)+" is already playing.";
+  m.centuryPlayers.push({playerId:pid,score:0,status:"playing",finishOrder:null,breaks:[]});
+  if(!Array.isArray(m.teamA)) m.teamA=[];
+  if(m.teamA.indexOf(pid)<0) m.teamA.push(pid);
+  audit("Century player added", playerName(pid)+" joined running Century on "+
+    tableName(m.table)+" mid-game at 0 / "+m.target+" — now "+
+    m.centuryPlayers.length+" players, timer unchanged");
+  save(); render(); openMatch(id);
+  toast(playerName(pid)+" added to Century — 0 / "+m.target+", Playing");
+  return "";
+}
+function centuryAddNewPlayer(id){
+  var m=matchById(id);
+  var err=document.getElementById("century-add-err");
+  function fail(msg){ if(err) err.textContent=msg; toast(msg); }
+  if(!m||!isMultiCentury(m)) return;
+  var name=val("century-add-name");
+  if(!name){ fail("Enter the new player name."); return; }
+  var existing=S.players.filter(function(pl){
+    return pl.name.trim().toLowerCase()===name.toLowerCase(); })[0];
+  if(existing){
+    fail(centuryEntry(m,existing.id)
+      ? existing.name+" is already in this Century."
+      : existing.name+" already exists — select him from the list above.");
+    return;
+  }
+  if(m.centuryPlayers.length>=10){ fail("Maximum 10 players in one Century match."); return; }
+  if(m.status==="finished"||m.loserId||m.finishedAt){
+    fail("Century is finished — no player can be added now."); return; }
+  var np={id:uid(),name:name,phone:"",createdAt:Date.now()};
+  S.players.push(np);
+  audit("Player added", name+" (added from running Century on "+tableName(m.table)+")");
+  var msg=addPlayerToRunningCentury(id,np.id);
+  if(msg){ /* never leave a half-added player behind */
+    S.players=S.players.filter(function(pl){return pl.id!==np.id;});
+    save(); fail(msg);
+  }
 }
 function centuryResume(id){
   var m=matchById(id); if(!m||!isMultiCentury(m)) return;
@@ -5088,6 +5224,19 @@ document.addEventListener("click",function(ev){
   else if(a==="century-foul-pick") centuryBreakFoul(el.getAttribute("data-points"));
   else if(a==="century-foul-cancel") centuryFoulCancel();
   else if(a==="century-break-submit") centurySubmitBreak();
+  else if(a==="century-add-player"){ centuryAddQuery=""; centuryAddPlayerForm(id); }
+  else if(a==="century-add-pick"){
+    var addMsg=addPlayerToRunningCentury(id,el.getAttribute("data-player"));
+    if(addMsg){
+      var addErr=document.getElementById("century-add-err");
+      if(addErr) addErr.textContent=addMsg;
+      toast(addMsg);
+      var addMatch=matchById(id);
+      var addList=document.getElementById("century-add-list");
+      if(addMatch&&addList) addList.innerHTML=centuryAddListHTML(addMatch,centuryAddQuery);
+    }
+  }
+  else if(a==="century-add-new") centuryAddNewPlayer(id);
   else if(a==="century-undo") centuryUndo(id);
   else if(a==="century-resume") centuryResume(id);
   else if(a==="checkout-confirm-loser"){
@@ -5363,6 +5512,13 @@ document.addEventListener("input",function(ev){
     pickerQuery=ev.target.value;
     var list=document.getElementById("picker-list");
     if(list) list.innerHTML=pickerListHTML(ev.target.value);
+  }
+  if(ev.target.id==="century-add-search"){
+    centuryAddQuery=ev.target.value;
+    var cList=document.getElementById("century-add-list");
+    var cBtn=document.querySelector('[data-action="century-add-new"]');
+    var cMatch=cBtn?matchById(cBtn.getAttribute("data-id")):null;
+    if(cList&&cMatch) cList.innerHTML=centuryAddListHTML(cMatch,ev.target.value);
   }
   if(ev.target.id==="set-club") updateClubHeader(ev.target.value);
   if(ev.target.id==="player-search"){
