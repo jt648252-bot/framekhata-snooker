@@ -1100,7 +1100,9 @@ function goBackInternal(){
 window.__fkBack=function(){
   /* Inline player list open: back collapses the list first,
      the Start match sheet stays open. */
-  if(typeof pickerSlot!=="undefined"&&pickerSlot){ closePlayerPicker(); return true; }
+  /* The Century setup list is always open (not a collapsible picker),
+     so back there steps back a sheet instead of collapsing it. */
+  if(typeof pickerSlot!=="undefined"&&pickerSlot&&pickerSlot!=="century-add"){ closePlayerPicker(); return true; }
   if(navStack.length>1) return goBackInternal();
   if(document.querySelector(".overlay")){ closeSheet(); return true; }
   if(ui.screen!=="tables"||ui.playerId){
@@ -1113,7 +1115,7 @@ window.addEventListener("popstate",function(ev){
   if(histTrap){
     /* Browser back popped our trap entry: run one internal back step. */
     histTrap=false;
-    if(typeof pickerSlot!=="undefined"&&pickerSlot){
+    if(typeof pickerSlot!=="undefined"&&pickerSlot&&pickerSlot!=="century-add"){
       /* Back with the inline player list open: collapse the list only,
          keep the Start match sheet, re-arm the trap for the next back. */
       closePlayerPicker();
@@ -2060,7 +2062,7 @@ function pickerInlineHTML(slot){
 }
 function pickerSlotLabel(slot){
   return {a:"Player A",b:"Player B",a2:"Player A2 (partner)",b2:"Player B2 (partner)",
-    "century-add":"Add more players (Century)"}[slot]||"Select player";
+    "century-add":"Tap a player to add him to Century"}[slot]||"Select player";
 }
 /* Frame-match player ids (A/B, plus partners in doubles), in order. */
 function startFrameIds(s){
@@ -2096,8 +2098,8 @@ function startCenturyIds(s){
 }
 /* A player picked in the Century search field counts as selected:
    fold any pending pick into the Century list before validating or
-   starting, so selecting 2 players is enough to start (no extra
-   "Add more players" tap needed for the last pick). */
+   starting, so selecting 2 players is enough to start (tapping a
+   player in the always-open list adds him immediately). */
 function flushPendingCenturyAdd(s){
   if(!s||!s.centuryAdd) return;
   ensureCenturyIds(s);
@@ -2123,7 +2125,9 @@ function pickerListHTML(query){
     .sort(function(x,y){return x.name.localeCompare(y.name);})
     .filter(function(p){ return !q||p.name.toLowerCase().indexOf(q)>=0; });
   var html="";
-  if(!q){
+  /* Century is multi-add: no clear-selection row, tapping a player
+     adds him and the list stays open for the next tap. */
+  if(!q&&slot!=="century-add"){
     html+='<button type="button" class="picker-row picker-clear'+(!selected?" sel":"")+
       '" data-action="picker-pick" data-id="">— Select player —'+
       (selected?' <span class="muted">(clear selection)</span>':"")+
@@ -2188,17 +2192,25 @@ function pickPlayer(pid){
     toast(playerName(pid)+" is already selected"); return;
   }
   if(slot==="century-add"){
-    /* Selecting a player in the Century list adds him straight to
-       the Century players (minimum 2, maximum 10) — the pick is
-       not left pending behind the Add more players button. */
+    /* Tapping a player adds him straight to the Century players
+       (minimum 2, maximum 10) and the list STAYS OPEN — tap the
+       next player to add him too, no Add players button click
+       in between. */
+    if(!pid) return;
     ensureCenturyIds(startSel);
-    if(pid&&startCenturyIds(startSel).length>=10){
+    if(startCenturyIds(startSel).length>=10){
       toast("Maximum 10 players in one Century match"); return;
     }
-    startSel.centuryAdd=pid||"";
+    startSel.centuryAdd=pid;
     flushPendingCenturyAdd(startSel);
-    closePlayerPicker(); /* select + collapse inline, same sheet */
-    if(pid) toast(playerName(pid)+" added \u2014 "+
+    pickerQuery=""; /* full list again for the next tap */
+    rerenderStartFormKeepScroll();
+    /* Same-sheet re-render restores typed fields; clear the search
+       box so it matches the full list now shown. */
+    var searchEl=document.getElementById("picker-search");
+    if(searchEl) searchEl.value="";
+    scrollPickerIntoView();
+    toast(playerName(pid)+" added \u2014 "+
       startCenturyIds(startSel).length+" Century players selected");
     return;
   }
@@ -2223,7 +2235,7 @@ function validateStartPlayers(){
   if(startIsCentury(s)){
     flushPendingCenturyAdd(s);
     var cids=startCenturyIds(s);
-    if(cids.length<2) return "Select minimum 2 players for Century. Add more players above, then start.";
+    if(cids.length<2) return "Select minimum 2 players for Century. Tap players in the list above to add them, then start.";
     if(cids.length>10) return "Maximum 10 players in one Century match.";
     if(new Set(cids).size!==cids.length) return "The same player cannot be selected twice.";
     if(!(Math.floor(s.target||0)>=1))
@@ -2389,8 +2401,10 @@ function onBestOfInput(value){
   if(subEl) subEl.textContent=startSummarySub(s);
 }
 /* Century players selection, shown in popup 1 when Century mode is
-   selected: player list with remove, inline searchable add field and
-   an Add more players button. Minimum 2, maximum 10. */
+   selected: selected players with remove, plus the searchable player
+   list always open below — tapping a player adds him immediately and
+   the list stays open for the next tap (no Add players button).
+   Minimum 2, maximum 10. */
 function centuryPlayersSectionHTML(s){
   var ids=startCenturyIds(s);
   /* Remove is disabled at exactly 2 players (the minimum); below 2 it
@@ -2408,17 +2422,20 @@ function centuryPlayersSectionHTML(s){
   }).join("");
   if(!ids.length)
     rows='<div class="century-pick-row"><span class="muted small">No players selected yet — '+
-      'add players below (minimum 2, maximum 10).</span></div>';
+      'tap players below to add them (minimum 2, maximum 10).</span></div>';
+  /* The searchable list is always open in Century setup: pickerSlot
+     stays on century-add so search + tap-to-add work, and it is
+     exempt from tap-outside / back collapse (see those handlers). */
+  pickerSlot=ids.length>=10?null:"century-add";
   var addHTML=ids.length>=10
     ?'<p class="small" style="margin:12px 0 0"><strong>Maximum 10 players</strong> '+
      '<span class="muted">in one Century match. Remove a player to add another.</span></p>'
-    :'<label class="f">Add more players</label>'+
-     playerField("century-add","sm-century-add",s.centuryAdd,"— Select player to add —")+
-     '<p class="small muted" style="margin:8px 0 0">Search and select a player above \u2014 '+
-     'selecting adds the player. Repeat to add up to 10 players (minimum 2 to start).</p>'+
-     '<div class="btnrow" style="margin-top:10px">'+
-     '<button type="button" class="btn gold" data-action="sm-century-add">＋ Add more players'+
-     (s.centuryAdd?" — add "+esc(playerName(s.centuryAdd)):"")+'</button></div>';
+    :'<label class="f">Select players</label>'+
+     '<p class="small muted" style="margin:0 0 8px"><strong>Tap a player to add him</strong> \u2014 '+
+     'the list stays open, tap the next player to add him too. '+
+     'Select 2 or more players, then Start match.</p>'+
+     '<div class="player-picker-wrap" data-slot="century-add">'+
+     pickerInlineHTML("century-add")+'</div>';
   return '<label class="f">Century players ('+ids.length+' selected)</label>'+
     '<p class="small muted" style="margin:0 0 10px"><strong>Minimum 2 players</strong> · '+
     'maximum 10 players.'+(canRemove?"":" Remove is disabled at 2 players.")+'</p>'+
@@ -2499,7 +2516,7 @@ function doStartMatch(){
     flushPendingCenturyAdd(s);
     var cids=startCenturyIds(s).slice();
     var target=Math.floor(s.target||0); /* decided score set in popup 1 */
-    if(cids.length<2){ err.textContent="Select minimum 2 players for Century. Go Back and add more players, then start."; return; }
+    if(cids.length<2){ err.textContent="Select minimum 2 players for Century. Go Back and tap players in the list to add them, then start."; return; }
     if(cids.length>10){ err.textContent="Maximum 10 players in one Century match."; return; }
     if(new Set(cids).size!==cids.length){ err.textContent="The same player cannot be selected twice."; return; }
     if(!(target>=1)){ err.textContent="Go Back and enter the decided score to complete (target), for example 100."; return; }
@@ -3227,8 +3244,9 @@ function centuryAddPlayerForm(id){
   openSheet(sheetHead("Add player — running Century",
       tableName(m.table)+" · Century · Target "+m.target+" · "+
       m.centuryPlayers.length+" players now (maximum 10)")+
-    '<p class="small muted" style="margin:12px 0 0">The new player joins <strong>immediately at 0 / '+m.target+
-    ', Playing</strong>, with no breaks. The <strong>timer keeps running</strong> and existing '+
+    '<p class="small muted" style="margin:12px 0 0"><strong>Tap a player to add him</strong> — he joins '+
+    '<strong>immediately at 0 / '+m.target+', Playing</strong>, with no breaks, and this list stays open '+
+    'so you can tap the next player too. The <strong>timer keeps running</strong> and existing '+
     'players’ scores and breaks stay unchanged. He can mark breaks, order canteen, '+
     'become Winner or Loser, and is included at checkout.</p>'+
     '<label class="f" for="century-add-search">Select existing player</label>'+
@@ -3245,10 +3263,8 @@ function centuryAddPlayerForm(id){
     '<div class="btnrow sheet-foot"><button class="btn block" data-action="open-match" data-id="'+id+
     '">← Back to Century</button></div>',
     "century-add-player:"+id,function(){ centuryAddPlayerForm(id); });
-  setTimeout(function(){
-    var el=document.getElementById("century-add-search");
-    if(el){ try{ el.focus({preventScroll:true}); }catch(e){ el.focus(); } }
-  },60);
+  /* No auto-focus: the player list must stay visible for tap-to-add;
+     tapping the search box still opens the keyboard when needed. */
 }
 /* Returns an error message, or "" after adding the player. */
 function addPlayerToRunningCentury(id,pid){
@@ -3267,8 +3283,29 @@ function addPlayerToRunningCentury(id,pid){
   audit("Century player added", playerName(pid)+" joined running Century on "+
     tableName(m.table)+" mid-game at 0 / "+m.target+" — now "+
     m.centuryPlayers.length+" players, timer unchanged");
-  save(); render(); openMatch(id);
-  toast(playerName(pid)+" added to Century — 0 / "+m.target+", Playing");
+  save(); render();
+  if(m.centuryPlayers.length>=10){
+    openMatch(id);
+    toast(playerName(pid)+" added to Century — 0 / "+m.target+
+      ", Playing. Maximum 10 players reached.");
+  }else{
+    /* Stay in this popup with the list open: tap the next player to
+       add him too, no Add player button click in between. Keep the
+       sheet scroll position and clear search / new-name boxes (the
+       same-sheet re-render restores typed fields). */
+    var sheet=document.querySelector(".sheet");
+    var st=sheet?sheet.scrollTop:0;
+    centuryAddQuery="";
+    centuryAddPlayerForm(id);
+    sheet=document.querySelector(".sheet");
+    if(sheet) sheet.scrollTop=st;
+    var searchEl=document.getElementById("century-add-search");
+    if(searchEl) searchEl.value="";
+    var nameEl=document.getElementById("century-add-name");
+    if(nameEl) nameEl.value="";
+    toast(playerName(pid)+" added to Century — 0 / "+m.target+", Playing · "+
+      m.centuryPlayers.length+" players now");
+  }
   return "";
 }
 function centuryAddNewPlayer(id){
@@ -5093,7 +5130,9 @@ document.addEventListener("click",function(ev){
      Tapping another player field switches to that field instead;
      tapping another control collapses and that control still works;
      tapping empty space or the backdrop only collapses the list. */
-  if(pickerSlot){
+  /* Century setup list is always open — tapping elsewhere in that
+     popup (target score, Start, Remove) never collapses it. */
+  if(pickerSlot&&pickerSlot!=="century-add"){
     var wrap=ev.target.closest(".player-picker-wrap");
     var inOpen=wrap&&wrap.getAttribute("data-slot")===pickerSlot;
     if(!inOpen){
@@ -5193,23 +5232,6 @@ document.addEventListener("click",function(ev){
   else if(a==="sm-ball"){ startSel.ball=Number(el.getAttribute("data-b")); renderStartForm(true); }
   else if(a==="sm-next") goStartOptions();
   else if(a==="sm-back") backToStartPlayers();
-  else if(a==="sm-century-add"){
-    ensureCenturyIds(startSel);
-    var addId=startSel.centuryAdd||"";
-    var cErr=document.getElementById("sm-century-err");
-    if(startSel.centuryIds.length>=10){
-      if(cErr) cErr.textContent="Maximum 10 players in one Century match.";
-      toast("Maximum 10 players in one Century match"); return; }
-    if(!addId){ openPlayerPicker("century-add"); return; }
-    if(startSel.centuryIds.indexOf(addId)>=0){
-      if(cErr) cErr.textContent=playerName(addId)+" is already selected.";
-      toast(playerName(addId)+" is already selected"); return; }
-    startSel.centuryIds.push(addId);
-    startSel.centuryAdd="";
-    pickerSlot=null; pickerQuery="";
-    rerenderStartFormKeepScroll();
-    toast(playerName(addId)+" added — "+startSel.centuryIds.length+" Century players");
-  }
   else if(a==="sm-century-remove"){
     ensureCenturyIds(startSel);
     if(startSel.centuryIds.length===2){
