@@ -2005,12 +2005,10 @@ function savePayment(pid){
 /* ---------- start match ---------- */
 var startSel=null;
 function startMatchForm(table){
-  if(S.players.length<2){
-    confirmSheet("Add players first",
-      "A match needs at least 2 players. You have "+S.players.length+" player(s) so far. Add players first, then start a match on a table.",
-      "Add player", function(){ navTo("players",null); playerForm(null); });
-    return;
-  }
+  /* No early block when the club has fewer than 2 saved players
+     (fresh web start): popup 1 has "Add a new player here", so the
+     players can be created and selected in the same flow. Starting
+     is still blocked below the minimum (Century: minimum 2). */
   startSel={table:table,step:1,mode:"singles",type:"normal",n:0,bestOf:0,bestOfRaw:"",ball:15,doubles:false,centuryIds:null,centurySource:null,target:100,
     a:"",b:"",a2:"",b2:"",centuryAdd:""};
   pickerSlot=null; pickerQuery="";
@@ -2096,6 +2094,18 @@ function startCenturyIds(s){
   ensureCenturyIds(s);
   return s.centuryIds.filter(function(pid){ return pid&&playerById(pid); });
 }
+/* A player picked in the Century search field counts as selected:
+   fold any pending pick into the Century list before validating or
+   starting, so selecting 2 players is enough to start (no extra
+   "Add more players" tap needed for the last pick). */
+function flushPendingCenturyAdd(s){
+  if(!s||!s.centuryAdd) return;
+  ensureCenturyIds(s);
+  var pid=s.centuryAdd;
+  if(playerById(pid)&&s.centuryIds.indexOf(pid)<0&&s.centuryIds.length<10)
+    s.centuryIds.push(pid);
+  if(s.centuryIds.indexOf(pid)>=0) s.centuryAdd="";
+}
 function pickerExcludedIds(slot){
   var s=startSel; if(!s) return [];
   if(slot==="century-add") return startCenturyIds(s);
@@ -2177,7 +2187,21 @@ function pickPlayer(pid){
   if(pid&&pickerExcludedIds(slot).indexOf(pid)>=0){
     toast(playerName(pid)+" is already selected"); return;
   }
-  if(slot==="century-add") startSel.centuryAdd=pid||"";
+  if(slot==="century-add"){
+    /* Selecting a player in the Century list adds him straight to
+       the Century players (minimum 2, maximum 10) — the pick is
+       not left pending behind the Add more players button. */
+    ensureCenturyIds(startSel);
+    if(pid&&startCenturyIds(startSel).length>=10){
+      toast("Maximum 10 players in one Century match"); return;
+    }
+    startSel.centuryAdd=pid||"";
+    flushPendingCenturyAdd(startSel);
+    closePlayerPicker(); /* select + collapse inline, same sheet */
+    if(pid) toast(playerName(pid)+" added \u2014 "+
+      startCenturyIds(startSel).length+" Century players selected");
+    return;
+  }
   else{
     startSel[slot]=pid||"";
     /* A partner kept from Doubles must not duplicate a Singles pick. */
@@ -2197,8 +2221,9 @@ function pickPlayer(pid){
 function validateStartPlayers(){
   var s=startSel;
   if(startIsCentury(s)){
+    flushPendingCenturyAdd(s);
     var cids=startCenturyIds(s);
-    if(cids.length<2) return "Minimum 2 players for Century. Add more players above, then start.";
+    if(cids.length<2) return "Select minimum 2 players for Century. Add more players above, then start.";
     if(cids.length>10) return "Maximum 10 players in one Century match.";
     if(new Set(cids).size!==cids.length) return "The same player cannot be selected twice.";
     if(!(Math.floor(s.target||0)>=1))
@@ -2226,7 +2251,11 @@ function goStartOptions(){
      validating so a blank or invalid target is caught here. */
   if(document.getElementById("sm-target")) startSel.target=numVal("sm-target");
   var msg=validateStartPlayers();
-  if(msg){ if(err) err.textContent=msg; return; }
+  if(msg){ if(err){ err.textContent=msg;
+      /* The error line can sit below the fold in the Century setup,
+         so also toast it — tapping Start must never look dead. */
+      try{ err.scrollIntoView({block:"center"}); }catch(e){} }
+    toast(msg); return; }
   pickerSlot=null; pickerQuery="";
   startSel.step=2;
   renderStartForm(true);
@@ -2385,8 +2414,8 @@ function centuryPlayersSectionHTML(s){
      '<span class="muted">in one Century match. Remove a player to add another.</span></p>'
     :'<label class="f">Add more players</label>'+
      playerField("century-add","sm-century-add",s.centuryAdd,"— Select player to add —")+
-     '<p class="small muted" style="margin:8px 0 0">Search and select a player above, '+
-     'then tap <strong>Add more players</strong>. Repeat to add up to 10 players.</p>'+
+     '<p class="small muted" style="margin:8px 0 0">Search and select a player above \u2014 '+
+     'selecting adds the player. Repeat to add up to 10 players (minimum 2 to start).</p>'+
      '<div class="btnrow" style="margin-top:10px">'+
      '<button type="button" class="btn gold" data-action="sm-century-add">＋ Add more players'+
      (s.centuryAdd?" — add "+esc(playerName(s.centuryAdd)):"")+'</button></div>';
@@ -2467,9 +2496,10 @@ function doStartMatch(){
   var a2=s.doubles?(s.a2||""):"", b2=s.doubles?(s.b2||""):"";
   var err=document.getElementById("sm-err");
   if(startIsCentury(s)){
+    flushPendingCenturyAdd(s);
     var cids=startCenturyIds(s).slice();
     var target=Math.floor(s.target||0); /* decided score set in popup 1 */
-    if(cids.length<2){ err.textContent="Minimum 2 players for Century. Go Back and add more players, then start."; return; }
+    if(cids.length<2){ err.textContent="Select minimum 2 players for Century. Go Back and add more players, then start."; return; }
     if(cids.length>10){ err.textContent="Maximum 10 players in one Century match."; return; }
     if(new Set(cids).size!==cids.length){ err.textContent="The same player cannot be selected twice."; return; }
     if(!(target>=1)){ err.textContent="Go Back and enter the decided score to complete (target), for example 100."; return; }
